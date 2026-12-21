@@ -18,6 +18,7 @@ The backend is selected with `--voice-backend`.
 | `fish`     | Local neural (fish-speech) | ✓ | ✓          | `pip install -e .[fish]`         |
 | `indextts` | Local neural (IndexTTS)    | ✓ | ✓          | see [IndexTTS install](#indextts-indexteamindextts-2) |
 | `coqui`    | Local neural (coqui-tts XTTS v2) | ✓ | ✓     | `pip install -e .[coqui]`        |
+| `voxcpm`   | Local neural (VoxCPM 2)           | ✓ | ✓     | `pip install "anytran[voxcpm]"`  |
 
 ---
 
@@ -257,23 +258,71 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
+## `voxcpm` — VoxCPM 2 (OpenBMB)
+
+Local neural TTS based on [VoxCPM 2](https://huggingface.co/openbmb/VoxCPM2) by OpenBMB.  
+A 2B-parameter, tokenizer-free TTS model supporting 30 languages with zero-shot voice cloning.
+
+- **Install**: `pip install "anytran[voxcpm]"`
+- **Offline**: Yes (after initial model download from HuggingFace)
+- **Python**: ≥ 3.10, < 3.13 (requires Torch ≥ 2.5)
+- **Output sample rate**: 48 kHz (resampled to the configured `--rate` automatically)
+- **GPU recommended**: Yes
+
+### Models
+
+| Model | Description |
+|-------|-------------|
+| `openbmb/VoxCPM2` | Default. 2B parameters, 30 languages, zero-shot voice cloning. |
+
+Language is inferred automatically from the input text — no language flag is required.
+
+### Basic usage
+
+```bash
+# Synthesize without voice cloning
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm
+```
+
+### Voice cloning with --voice-match
+
+When `--voice-match` is enabled, anytran passes a reference audio clip from the input
+stream to VoxCPM for zero-shot voice cloning:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm --voice-match
+```
+
+### Specifying a model
+
+Use `--voice-model` to override the default model with any HuggingFace repo id:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm --voice-model openbmb/VoxCPM2
+```
+
+---
+
 ## Comparing backends
 
-| Feature | gtts | piper | custom | fish | indextts | coqui |
-|---------|------|-------|--------|------|----------|-------|
-| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ |
-| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended |
-| Language breadth | wide | wide | wide | wide | wide | 17 languages |
-| Naturalness | medium | good | excellent | excellent | excellent | excellent |
-| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow |
-| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Feature | gtts | piper | custom | fish | indextts | coqui | voxcpm |
+|---------|------|-------|--------|------|----------|-------|--------|
+| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ | ✓ |
+| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended | recommended |
+| Language breadth | wide | wide | wide | wide | wide | 17 languages | 30 languages |
+| Naturalness | medium | good | excellent | excellent | excellent | excellent | excellent |
+| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow | slow |
+| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (needs <3.13) |
 
 ---
 
 ## See also
 
-- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, and coqui
+- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, coqui, and VoxCPM
 - [Command Line Options Reference](OPTIONS.md) — full reference for `--voice-backend`, `--voice-model`, `--voice-lang`, and `--voice-match`
 - [Installation](INSTALLATION.md) — GPU support and per-feature install commands
 
