@@ -1195,6 +1195,11 @@ def _resolve_chatterbox_model_config(voice_model, output_lang):
     """
     Resolve chatterbox model settings from ``--voice-model`` and ``--output-lang``.
 
+    ``--voice-model`` supports:
+      - repo/path values (e.g. ``ResembleAI/chatterbox``)
+      - ``turbo`` / ``chatterbox`` / ``chatterbox-turbo`` aliases
+      - ``multilingual`` / ``chatterbox-multilingual`` aliases
+
     Returns:
         Tuple ``(model_name, use_multilingual)``.
     """
@@ -1202,9 +1207,12 @@ def _resolve_chatterbox_model_config(voice_model, output_lang):
     model_lower = model_raw.lower()
     lang = _map_to_chatterbox_language(output_lang)
 
-    model_name = _CHATTERBOX_MODEL_ALIASES.get(model_lower, model_raw)
-    if not model_name:
-        model_name = _CHATTERBOX_DEFAULT_MODEL
+    model_name = _CHATTERBOX_MODEL_ALIASES.get(model_lower)
+    if model_name is None:
+        if model_raw and ("/" in model_raw or os.path.isdir(model_raw)):
+            model_name = model_raw
+        else:
+            model_name = _CHATTERBOX_DEFAULT_MODEL
 
     if model_lower in _CHATTERBOX_MULTILINGUAL_ALIASES:
         use_multilingual = True
@@ -1290,9 +1298,9 @@ def chatterbox_tts(text, voice_model, output_lang, output_wav,
 
     Args:
         text: Input text to synthesize.
-        voice_model: Hugging Face repo id or local checkpoint directory.  When
-            empty or not a valid Chatterbox identifier, the default
-            (ResembleAI/chatterbox) model is used.
+        voice_model: Hugging Face repo id / local checkpoint directory, or one
+            of the aliases ``turbo``/``chatterbox``/``chatterbox-turbo`` or
+            ``multilingual``/``chatterbox-multilingual``.
         output_lang: Output language code (used to pick the language for the
             multilingual model; the English-only model ignores it).
         output_wav: Path to write the synthesized WAV file.

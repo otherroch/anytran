@@ -267,12 +267,53 @@ def test_chatterbox_tts_default_model_used_when_none(tmp_path, monkeypatch):
     assert loaded_models == [tts._CHATTERBOX_DEFAULT_MODEL]
 
 
+def test_resolve_chatterbox_model_config_aliases():
+    model, use_mtl = tts._resolve_chatterbox_model_config("turbo", "fr")
+    assert model == tts._CHATTERBOX_DEFAULT_MODEL
+    assert use_mtl is False
+
+    model, use_mtl = tts._resolve_chatterbox_model_config("multilingual", "en")
+    assert model == tts._CHATTERBOX_DEFAULT_MODEL
+    assert use_mtl is True
+
+
+def test_chatterbox_tts_turbo_alias_keeps_english_engine(tmp_path, monkeypatch):
+    seen = {}
+
+    class FakeEngine:
+        sr = 24000
+
+        def generate(self, text, *args, **kwargs):
+            return np.zeros((1, 16000), dtype=np.float32)
+
+    def fake_load_engine(model_name, verbose=False, multilingual=False):
+        seen["model_name"] = model_name
+        seen["multilingual"] = multilingual
+        return FakeEngine()
+
+    monkeypatch.setattr(tts, "CHATTERBOX_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_chatterbox_model_cache", {})
+    monkeypatch.setattr(tts, "_load_chatterbox_engine", fake_load_engine)
+
+    result = tts.chatterbox_tts(
+        "Bonjour",
+        "turbo",
+        "fr",
+        str(tmp_path / "out.wav"),
+        verbose=False,
+    )
+
+    assert result is True
+    assert seen["model_name"] == tts._CHATTERBOX_DEFAULT_MODEL
+    assert seen["multilingual"] is False
+
+
 # ---------------------------------------------------------------------------
 # _load_chatterbox_engine – caching
 # ---------------------------------------------------------------------------
 
 def test_load_chatterbox_engine_uses_cache(monkeypatch):
-    """_load_chatterbox_engine caches engines per (model, multilingual) key."""
+    """_load_chatterbox_engine caches engines per (model, multilingual, device) key."""
     load_count = {"count": 0}
 
     class FakeChatterboxClass:

@@ -279,6 +279,8 @@ synthesis in 23 languages.
 | Model | Description |
 |-------|-------------|
 | `ResembleAI/chatterbox` | Default (Chatterbox-Turbo). Zero-shot voice cloning, 23 languages. |
+| `turbo` / `chatterbox` / `chatterbox-turbo` | Alias for the default English/turbo engine. |
+| `multilingual` / `chatterbox-multilingual` | Force the multilingual engine (falls back to English if unavailable). |
 
 Chatterbox supports 23 languages: `ar`, `da`, `de`, `el`, `en`, `es`, `fi`, `fr`, `he`, `hi`,
 `it`, `ja`, `ko`, `ms`, `nl`, `no`, `pl`, `pt`, `ru`, `sv`, `sw`, `tr`, `zh`.
@@ -305,8 +307,8 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ### Specifying a model
 
-Use `--voice-model` to override the default with any HuggingFace repo containing a
-Chatterbox checkpoint:
+Use `--voice-model` to override the default with any HuggingFace repo (or local checkpoint
+directory) containing a Chatterbox checkpoint:
 
 ```bash
 anytran --input sample.wav --output-lang fr --slate-voice output.wav \

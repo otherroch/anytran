@@ -430,15 +430,17 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
     - `IndexTeam/IndexTTS-2` (default)
   - `coqui`: coqui-tts model identifier
     - `tts_models/multilingual/multi-dataset/xtts_v2` (default — XTTS v2, 17 languages)
-  - `chatterbox`: HuggingFace repo containing a Chatterbox checkpoint
+  - `chatterbox`: HuggingFace repo/local path containing a Chatterbox checkpoint, or alias
     - `ResembleAI/chatterbox` (default — Chatterbox-Turbo)
+    - `turbo`, `chatterbox`, `chatterbox-turbo` (force turbo/English engine)
+    - `multilingual`, `chatterbox-multilingual` (force multilingual engine)
 - **Finding Piper voices**: Check Piper documentation or available voice list
 - **Interactions**:
   - Ignored when `--voice-backend gtts` is selected
   - For `piper`: specifies the voice model
   - For `custom`, `fish`, `indextts`: specifies the HuggingFace model repo
   - For `coqui`: specifies the coqui-tts model identifier (must start with `tts_models/`)
-  - For `chatterbox`: specifies the HuggingFace repo (defaults to `ResembleAI/chatterbox`)
+  - For `chatterbox`: specifies HuggingFace repo/local path or alias (defaults to `ResembleAI/chatterbox`)
   - `--voice-lang`: Does not override voice, but should match voice language for Piper
 
 ### `--voice-lang <code>`
