@@ -107,6 +107,10 @@ anytran --rtsp rtsp://camera-url \
   --verbose
 ```
 
+When a transcript for the reference clip is available, anytran forwards that
+text as VoxCPM prompt text (for VoxCPM versions that support prompt inputs),
+which can improve cloning fidelity.
+
 **Supported languages for VoxCPM 2:** 30 languages — language is inferred automatically from the input text, so no language mapping is needed.
 
 Install: `pip install "anytran[voxcpm]"`

@@ -464,7 +464,8 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   2. Estimates gender (Male: <140Hz, Female: >180Hz)
   3. Selects the closest matching Piper voice for the target language (when using `piper`)
   4. Supplies a speaker reference audio prompt (when using `indextts`, `coqui`, or `voxcpm`)
-  5. Falls back to default voice if no suitable match found
+  5. For `voxcpm`, also forwards a reference transcript as prompt text when available (and supported by the installed VoxCPM version)
+  6. Falls back to default voice if no suitable match found
 - **Requirements**: `pip install -e .[piper]`; Piper TTS must be installed (when using `piper` backend)
 - **Interactions**:
   - Works with `--slate-voice` and Piper TTS

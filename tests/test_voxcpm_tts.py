@@ -114,6 +114,90 @@ def test_voxcpm_tts_with_reference_audio(tmp_path, monkeypatch):
     assert not os.path.exists(received_reference_paths[0])
 
 
+def test_voxcpm_tts_with_reference_text_uses_prompt_kwargs(tmp_path, monkeypatch):
+    """voxcpm_tts forwards reference_text when prompt kwargs are supported."""
+    received_prompt_text = []
+    received_prompt_wav = []
+    received_reference_wav = []
+
+    class FakeVoxCPMModel:
+        sample_rate = 48000
+
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
+
+        def generate(self, text=None, reference_wav_path=None, prompt_wav_path=None, prompt_text=None):
+            received_reference_wav.append(reference_wav_path)
+            received_prompt_wav.append(prompt_wav_path)
+            received_prompt_text.append(prompt_text)
+            return np.zeros(48000, dtype=np.float32)
+
+    def fake_load_engine(model_name, verbose=False):
+        return FakeEngine()
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
+
+    ref_audio = (np.random.randn(16000) * 32767).astype(np.int16)
+    result = tts.voxcpm_tts(
+        "Hello world",
+        "openbmb/VoxCPM2",
+        str(tmp_path / "output.wav"),
+        reference_audio=ref_audio,
+        reference_sample_rate=16000,
+        reference_text="Reference transcript",
+        verbose=False,
+    )
+
+    assert result is True
+    assert received_reference_wav == received_prompt_wav
+    assert received_prompt_text == ["Reference transcript"]
+
+
+def test_voxcpm_tts_legacy_speaker_audio_api(tmp_path, monkeypatch):
+    """voxcpm_tts supports legacy VoxCPM APIs that accept speaker_audio."""
+    speaker_audio_calls = []
+    speaker_text_calls = []
+
+    class FakeVoxCPMModel:
+        sample_rate = 48000
+
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
+
+        def generate(self, text=None, speaker_audio=None, speaker_text=None):
+            speaker_audio_calls.append(speaker_audio)
+            speaker_text_calls.append(speaker_text)
+            return np.zeros(48000, dtype=np.float32)
+
+    def fake_load_engine(model_name, verbose=False):
+        return FakeEngine()
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
+
+    ref_audio = (np.random.randn(16000) * 32767).astype(np.int16)
+    result = tts.voxcpm_tts(
+        "Hello world",
+        "openbmb/VoxCPM2",
+        str(tmp_path / "output.wav"),
+        reference_audio=ref_audio,
+        reference_sample_rate=16000,
+        reference_text="Legacy transcript",
+        verbose=False,
+    )
+
+    assert result is True
+    assert len(speaker_audio_calls) == 1
+    assert speaker_audio_calls[0] is not None
+    assert speaker_audio_calls[0].dtype == np.float32
+    assert speaker_text_calls == ["Legacy transcript"]
+
+
 def test_voxcpm_tts_uses_cache(tmp_path, monkeypatch):
     """voxcpm_tts caches the engine so it is only loaded once."""
     load_count = {"count": 0}
@@ -288,6 +372,8 @@ def test_synthesize_tts_pcm_voxcpm_replaces_non_voxcpm_model(monkeypatch):
 def test_synthesize_tts_pcm_with_cloning_voxcpm_voice_match(monkeypatch):
     """synthesize_tts_pcm_with_cloning uses voice cloning when voice_match=True."""
     received_reference = []
+    received_prompt = []
+    received_prompt_text = []
 
     class FakeVoxCPMModel:
         sample_rate = 48000
@@ -296,8 +382,10 @@ def test_synthesize_tts_pcm_with_cloning_voxcpm_voice_match(monkeypatch):
         def __init__(self):
             self.tts_model = FakeVoxCPMModel()
 
-        def generate(self, text=None, reference_wav_path=None):
+        def generate(self, text=None, reference_wav_path=None, prompt_wav_path=None, prompt_text=None):
             received_reference.append(reference_wav_path)
+            received_prompt.append(prompt_wav_path)
+            received_prompt_text.append(prompt_text)
             return np.zeros(48000, dtype=np.float32)
 
     def fake_load_engine(model_name, verbose=False):
@@ -328,6 +416,8 @@ def test_synthesize_tts_pcm_with_cloning_voxcpm_voice_match(monkeypatch):
     # Verify the engine was called with a reference wav path
     assert len(received_reference) == 1
     assert received_reference[0].endswith(".wav")
+    assert received_prompt == received_reference
+    assert received_prompt_text == ["This is the reference"]
 
 
 def test_synthesize_tts_pcm_with_cloning_voxcpm_no_voice_match(monkeypatch):
