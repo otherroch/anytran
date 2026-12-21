@@ -956,15 +956,7 @@ def _load_voxcpm_engine(model_name, verbose=False):
         return None
 
 
-def voxcpm_tts(
-    text,
-    voice_model,
-    output_wav,
-    reference_audio=None,
-    reference_sample_rate=16000,
-    reference_text=None,
-    verbose=False,
-):
+def voxcpm_tts(text, voice_model, output_wav, reference_audio=None, reference_sample_rate=16000, verbose=False):
     """
     Synthesize text to audio using VoxCPM 2 (OpenBMB).
 
@@ -987,10 +979,6 @@ def voxcpm_tts(
         audio; when *None* the model's built-in default voice is used.
     reference_sample_rate : int
         Sample rate of *reference_audio* (default: 16000 Hz).
-    reference_text : str or None
-        Optional transcript of the reference audio. When supported by the
-        installed VoxCPM API, this is passed as prompt text for higher-fidelity
-        cloning.
     verbose : bool
         Print debug information.
 
@@ -1023,48 +1011,39 @@ def voxcpm_tts(
                 return False
             _voxcpm_model_cache[model_name] = engine
 
-        # VoxCPM.generate() returns a float32 numpy array in current releases.
-        # Older integrations may return (audio, sample_rate), so handle both.
+        # VoxCPM.generate() returns a float32 numpy array. It accepts an
+        # optional reference_wav_path for zero-shot voice cloning; without
+        # reference audio the model uses its built-in default voice.
         generate_kwargs = {"text": text}
         ref_fp_path = None
-        sample_rate = getattr(getattr(engine, "tts_model", None), "sample_rate", 48000)
-        prompt_text = reference_text.strip() if isinstance(reference_text, str) and reference_text.strip() else None
         try:
             if reference_audio is not None:
-                import inspect
+                import io
+                import wave as _wave
 
-                ref_float = np.asarray(reference_audio, dtype=np.float32).reshape(-1)
-                if ref_float.size == 0:
-                    ref_float = None
-                elif ref_float.max() > 1.0 or ref_float.min() < -1.0:
+                ref_float = reference_audio.astype(np.float32)
+                if ref_float.max() > 1.0 or ref_float.min() < -1.0:
                     ref_float = ref_float / 32768.0
-                if ref_float is not None:
-                    ref_float = np.clip(ref_float, -1.0, 1.0)
 
-                if ref_float is not None:
-                    if verbose:
-                        clone_info = " (with voice cloning)"
-                        print(f"[VoxCPM] Synthesizing text{clone_info}...")
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as ref_fp:
+                    ref_fp_path = ref_fp.name
 
-                    generate_params = inspect.signature(engine.generate).parameters
-                    if "reference_wav_path" in generate_params:
-                        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as ref_fp:
-                            ref_fp_path = ref_fp.name
-                        sf.write(ref_fp_path, ref_float, reference_sample_rate, subtype="PCM_16")
-                        generate_kwargs["reference_wav_path"] = ref_fp_path
-                        if prompt_text:
-                            if "prompt_wav_path" in generate_params:
-                                generate_kwargs["prompt_wav_path"] = ref_fp_path
-                            if "prompt_text" in generate_params:
-                                generate_kwargs["prompt_text"] = prompt_text
-                    elif "speaker_audio" in generate_params:
-                        generate_kwargs["speaker_audio"] = ref_float
-                        if prompt_text and "speaker_text" in generate_params:
-                            generate_kwargs["speaker_text"] = prompt_text
-                    elif verbose:
-                        print("[VoxCPM][WARN] Cloning requested, but this VoxCPM API exposes no cloning input; using default voice.")
+                wav_buffer = io.BytesIO()
+                with _wave.open(wav_buffer, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(reference_sample_rate)
+                    wf.writeframes(np.clip(ref_float * 32767, -32768, 32767).astype(np.int16).tobytes())
+                with open(ref_fp_path, "wb") as ref_out:
+                    ref_out.write(wav_buffer.getvalue())
 
-            wav_out = engine.generate(**generate_kwargs)
+                if verbose:
+                    clone_info = " (with voice cloning)"
+                    print(f"[VoxCPM] Synthesizing text{clone_info}...")
+
+                generate_kwargs["reference_wav_path"] = ref_fp_path
+
+            wav = engine.generate(**generate_kwargs)
         finally:
             # Delete the temporary reference WAV only after generate() has
             # finished reading it.
@@ -1075,12 +1054,7 @@ def voxcpm_tts(
 
         # VoxCPM2 outputs float32 audio at the model's native sample rate
         # (48kHz for VoxCPM2); write it as a mono WAV file.
-        if isinstance(wav_out, tuple) and len(wav_out) == 2:
-            wav, detected_sample_rate = wav_out
-            if isinstance(detected_sample_rate, (int, float)):
-                sample_rate = int(detected_sample_rate)
-        else:
-            wav = wav_out
+        sample_rate = getattr(getattr(engine, "tts_model", None), "sample_rate", 48000)
         wav = np.asarray(wav, dtype=np.float32)
         if wav.ndim > 1:
             wav = wav.reshape(-1)
@@ -1318,8 +1292,6 @@ def coqui_tts(text, voice_model, output_lang, output_wav,
 
 def play_output(translated_text, lang="en", play_audio=True, wav_file=None, rate=16000, voice_backend="gtts", voice_model=None):
     use_piper = voice_backend == "piper"
-    use_voxcpm = voice_backend == "voxcpm"
-    voxcpm_model = voice_model
     piper_voice = voice_model
 
     # print(f"[TRACE] play_output called with use_piper={use_piper}, piper_voice={piper_voice}, lang={lang}, play_audio={play_audio}, wav_file={wav_file}, rate={rate}")
@@ -1359,41 +1331,7 @@ def play_output(translated_text, lang="en", play_audio=True, wav_file=None, rate
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
-        if use_voxcpm:
-            if not voxcpm_model or "/" not in voxcpm_model:
-                voxcpm_model = _VOXCPM_DEFAULT_MODEL
-
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tts_fp:
-                tts_fp_path = tts_fp.name
-            try:
-                if voxcpm_tts(translated_text, voxcpm_model, tts_fp_path, verbose=False):
-                    if play_audio:
-                        if sys.platform == "win32":
-                            subprocess.Popen(
-                                ["ffplay", "-nodisp", "-autoexit", tts_fp_path],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
-                            )
-                        else:
-                            subprocess.Popen(
-                                ["ffplay", "-nodisp", "-autoexit", tts_fp_path],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL
-                            )
-                    if wav_file:
-                        audio_data, sr = sf.read(tts_fp_path)
-                        if sr != rate:
-                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
-                        wav_file.writeframes((np.clip(audio_data, -1.0, 1.0) * 32767).astype(np.int16).tobytes())
-                else:
-                    use_voxcpm = False
-            finally:
-                import builtins
-                if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
-                    os.remove(tts_fp_path)
-
-        if not use_piper and not use_voxcpm:
+        if not use_piper:
             if not _ensure_gtts_available():
                 return
             tts_lang = lang.split("-")[0]
@@ -1878,8 +1816,7 @@ def synthesize_tts_pcm_with_cloning(
     reference_sample_rate : int
         Sample rate of reference audio
     reference_text : str or None
-        Transcript of reference audio (improves voice cloning quality for
-        custom backend and VoxCPM when provided)
+        Transcript of reference audio (improves voice cloning quality for custom backend)
     voice_backend : str
         TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``, ``"indextts"``, ``"coqui"``, or ``"voxcpm"`` (default: ``"gtts"``)
     voice_model : str or None
@@ -1923,9 +1860,7 @@ def synthesize_tts_pcm_with_cloning(
     using the reference audio as the speaker prompt (XTTS v2).
 
     For voxcpm backend with voice_match, zero-shot voice cloning is performed
-    using the reference audio as the prompt audio (VoxCPM 2). When a
-    reference transcript is available, it is forwarded to VoxCPM's prompt
-    text inputs when supported by the installed version.
+    using the reference audio as the prompt audio (VoxCPM 2).
     """ 
   
     
@@ -2137,7 +2072,6 @@ def synthesize_tts_pcm_with_cloning(
                     tts_fp_path,
                     reference_audio=reference_audio,
                     reference_sample_rate=reference_sample_rate,
-                    reference_text=reference_text,
                     verbose=verbose,
                 )
 

@@ -295,9 +295,6 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
   --voice-backend voxcpm --voice-match
 ```
 
-If a reference transcript is available, anytran also forwards it as prompt text
-for higher-fidelity cloning on VoxCPM builds that support prompt inputs.
-
 ### Specifying a model
 
 Use `--voice-model` to override the default model with any HuggingFace repo id:
