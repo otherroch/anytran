@@ -48,6 +48,14 @@ except RuntimeError:
 except Exception:
     _CoquiTTS = None
     COQUI_TTS_AVAILABLE = False
+try:
+    from voxcpm import VoxCPM
+    VOXCPM_AVAILABLE = True
+except ImportError:
+    VoxCPM = None
+    VOXCPM_AVAILABLE = False
+
+
 
 try:
     from fish_speech.inference_engine import TTSInferenceEngine as _FishTTSInferenceEngine
@@ -114,6 +122,8 @@ from .voice_matcher import (
 #   so that fish-speech models are loaded only once per process.
 # These caches are initialized at import time and are updated by helper functions
 # in this module; they are internal implementation details and should not be
+_voxcpm_model_cache = {}
+
 # modified directly by callers.
 _cached_matched_voice = None
 _cached_output_lang = None
@@ -1132,6 +1142,8 @@ def coqui_tts(text, voice_model, output_lang, output_wav,
 
 def play_output(translated_text, lang="en", play_audio=True, wav_file=None, rate=16000, voice_backend="gtts", voice_model=None):
     use_piper = voice_backend == "piper"
+    use_voxcpm = voice_backend == \"voxcpm\"
+    voxcpm_model = voice_model
     piper_voice = voice_model
 
     # print(f"[TRACE] play_output called with use_piper={use_piper}, piper_voice={piper_voice}, lang={lang}, play_audio={play_audio}, wav_file={wav_file}, rate={rate}")
@@ -1169,9 +1181,41 @@ def play_output(translated_text, lang="en", play_audio=True, wav_file=None, rate
             finally:
                 import builtins
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+
+        if use_voxcpm and voxcpm_model:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=\".wav\") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                if voxcpm_tts(translated_text, voxcpm_model, tts_fp_path, verbose=False):
+                    if play_audio:
+                        if sys.platform == \"win32\":
+                            subprocess.Popen(
+                                [\"ffplay\", \"-nodisp\", \"-autoexit\", tts_fp_path],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+                            )
+                        else:
+                            subprocess.Popen(
+                                [\"ffplay\", \"-nodisp\", \"-autoexit\", tts_fp_path],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL
+                            )
+                    if wav_file:
+                        audio_data, sr = sf.read(tts_fp_path)
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                        wav_file.writeframes((audio_data * 32768).astype(np.int16).tobytes())
+                else:
+                    use_voxcpm = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, \"KEEP_TEMP\", False):
                     os.remove(tts_fp_path)
 
-        if not use_piper:
+                    os.remove(tts_fp_path)
+
+        if not use_piper and not use_voxcpm:
             if not _ensure_gtts_available():
                 return
             tts_lang = lang.split("-")[0]
@@ -1208,10 +1252,12 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
     use_fish = voice_backend == "fish"
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
+    use_voxcpm = voice_backend == \"voxcpm\"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
+    voxcpm_model = voice_model
     coqui_model = voice_model
     lang_base = (output_lang or "en").split("-")[0].split("_")[0].lower()
     
@@ -1435,6 +1481,59 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
         
+
+        # VoxCPM backend
+        if use_voxcpm:
+            if verbose:
+                print(f\"[TTS] Using VoxCPM backend\")
+            
+            if not voxcpm_model:
+                if verbose:
+                    print(f\"[TTS] No VoxCPM model provided, falling back to gTTS\")
+                use_voxcpm = False
+            else:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=\".wav\") as tts_fp:
+                    tts_fp_path = tts_fp.name
+                try:
+                    voxcpm_success = voxcpm_tts(
+                        translated_text,
+                        voxcpm_model,
+                        tts_fp_path,
+                        verbose=verbose,
+                    )
+                    if voxcpm_success:
+                        if verbose:
+                            print(f\"[TTS] VoxCPM result: SUCCESS (model={voxcpm_model})\")
+                        audio_data, sr = sf.read(tts_fp_path)
+                        if not audio_data.size:
+                            if verbose:
+                                print(f\"[TTS] VoxCPM result: no data\")
+                            use_voxcpm = False
+                        else:
+                            if sr != rate:
+                                audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                                if not audio_data.size:
+                                    if verbose:
+                                        print(f\"[TTS] librosa resample result: no data\")
+                                    use_voxcpm = False
+                            if use_voxcpm and audio_data.size:
+                                tts_pcm = (audio_data * 32768).astype(np.int16)
+                                if verbose:
+                                    print(f\"[TTS] VoxCPM synthesis complete: {len(tts_pcm)} samples\")
+                                return tts_pcm
+                    else:
+                        if verbose:
+                            print(f\"[TTS] VoxCPM TTS failed, falling back to gTTS\")
+                        use_voxcpm = False
+                except Exception as voxcpm_exc:
+                    if verbose:
+                        print(f\"[TTS] VoxCPM synthesis failed: {voxcpm_exc}\")
+                    use_voxcpm = False
+                finally:
+                    import builtins
+                    if os.path.exists(tts_fp_path) and not getattr(builtins, \"KEEP_TEMP\", False):
+                        os.remove(tts_fp_path)
+
         if use_piper and (piper_voice is None or piper_voice == "en_US-lessac-medium"):
             if (
                 _cached_matched_voice is not None
@@ -1648,10 +1747,12 @@ def synthesize_tts_pcm_with_cloning(
     use_fish = voice_backend == "fish"
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
+    use_voxcpm = voice_backend == \"voxcpm\"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
+    voxcpm_model = voice_model
     coqui_model = voice_model
 
     if not translated_text:
@@ -1825,6 +1926,56 @@ def synthesize_tts_pcm_with_cloning(
             finally:
                 import builtins
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+
+        # VoxCPM backend with voice matching uses reference audio for cloning
+        if use_voxcpm and voice_match and reference_audio is not None:
+            if verbose:
+                print(\"==========================================\")
+                print(\"VOXCPM VOICE CLONING (--voice-match)\")
+                print(\"==========================================\")
+                print(f\"Using reference audio for voice cloning with VoxCPM\")
+            
+            with tempfile.NamedTemporaryFile(delete=False, suffix=\".wav\") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                voxcpm_success = voxcpm_tts(
+                    translated_text,
+                    voxcpm_model,
+                    tts_fp_path,
+                    reference_audio=reference_audio,
+                    reference_sample_rate=reference_sample_rate,
+                    reference_text=reference_text,
+                    verbose=verbose,
+                )
+                
+                if voxcpm_success:
+                    if verbose:
+                        print(f\"[TTS] VoxCPM voice cloning result: SUCCESS\")
+                    audio_data, sr = sf.read(tts_fp_path)
+                    if audio_data.size:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                        if audio_data.size:
+                            tts_pcm = (audio_data * 32768).astype(np.int16)
+                            if verbose:
+                                print(f\"[TTS] VoxCPM voice cloning complete: {len(tts_pcm)} samples\")
+                                print(\"==========================================\")
+                            return tts_pcm
+                
+                if verbose:
+                    print(f\"[TTS] VoxCPM voice cloning failed, falling back to standard synthesis\")
+                    print(\"==========================================\")
+                use_voxcpm = False
+            except Exception as voxcpm_exc:
+                if verbose:
+                    print(f\"[TTS] VoxCPM voice cloning failed: {voxcpm_exc}\")
+                    print(\"==========================================\")
+                use_voxcpm = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, \"KEEP_TEMP\", False):
+                    os.remove(tts_fp_path)
+
                     os.remove(tts_fp_path)
 
         # Custom backend with voice matching uses Base model for voice cloning
@@ -2003,6 +2154,100 @@ def synthesize_tts_pcm_with_cloning(
         
         tts_pcm = synthesize_tts_pcm(
             translated_text, rate, output_lang,
+
+def voxcpm_tts(text, voice_model, output_wav, reference_audio=None, reference_sample_rate=16000, reference_text=None, verbose=False):
+    \"\"\"
+    Synthesize text to audio using VoxCPM 2.
+    
+    Parameters
+    ----------
+    text : str
+        Text to synthesize.
+    voice_model : str
+        Path to the VoxCPM model checkpoint.
+    output_wav : str
+        Path to output WAV file.
+    reference_audio : np.ndarray or None
+        Reference audio for voice cloning (int16 PCM or float32 in [-1, 1]).
+    reference_sample_rate : int
+        Sample rate of *reference_audio* (default: 16000 Hz).
+    reference_text : str or None
+        Transcript of the reference audio.
+    verbose : bool
+        Print debug information.
+        
+    Returns
+    -------
+    bool
+        True on success, False on failure.
+    \"\"\"
+    global _voxcpm_model_cache
+    
+    try:
+        if not VOXCPM_AVAILABLE:
+            print(\"[VoxCPM][ERROR] voxcpm is not installed. Please install with: pip install voxcpm\")
+            return False
+        
+        # Resolve model path
+        model_path = voice_model
+        if not model_path:
+            print(\"[VoxCPM][ERROR] voice_model (model path) is required for VoxCPM synthesis.\")
+            return False
+        
+        # Load / reuse cached engine
+        if model_path in _voxcpm_model_cache:
+            if verbose:
+                print(f\"[VoxCPM] Reusing cached model: {model_path}\")
+            model = _voxcpm_model_cache[model_path]
+        else:
+            if verbose:
+                print(f\"[VoxCPM] Loading model: {model_path}\")
+            model = VoxCPM(model_path)
+            _voxcpm_model_cache[model_path] = model
+            if verbose:
+                print(f\"[VoxCPM] ✓ Model loaded successfully\")
+        
+        # Handle reference audio for cloning
+        ref_audio = None
+        if reference_audio is not None:
+            # VoxCPM expects float32 in [-1, 1]
+            ref_audio = reference_audio.astype(np.float32)
+            if ref_audio.max() > 1.0 or ref_audio.min() < -1.0:
+                ref_audio = ref_audio / 32768.0
+            
+            # If sample rate differs from 16kHz (VoxCPM default), resample
+            if reference_sample_rate != 16000:
+                try:
+                    ref_audio = librosa.resample(
+                        ref_audio, orig_sr=reference_sample_rate, target_sr=16000
+                    )
+                except Exception as resample_exc:
+                    if verbose:
+                        print(f\"[VoxCPM] Reference audio resample failed: {resample_exc}\")
+        
+        if verbose:
+            clone_info = \" (with voice cloning)\" if ref_audio is not None else \"\"
+            print(f\"[VoxCPM] Synthesizing text{clone_info}...\")
+        
+        # Generate audio
+        # VoxCPM.generate typically returns (audio, sample_rate)
+        audio, sr = model.generate(
+            text=text,
+            speaker_audio=ref_audio,
+            speaker_text=reference_text if reference_text else None
+        )
+        
+        # Save to WAV file
+        sf.write(output_wav, audio, sr)
+        
+        if verbose:
+            print(f\"[VoxCPM] ✓ Synthesis successful, saved to {output_wav}\")
+        return True
+        
+    except Exception as exc:
+        print(f\"[VoxCPM][ERROR] TTS exception: {exc}\")
+        return False
+
             voice_backend=backend,
             voice_model=model,
             verbose=verbose,
