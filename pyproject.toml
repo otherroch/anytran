@@ -37,6 +37,14 @@ fish = ["fish-speech", "torch", "huggingface_hub"]
 # Python >= 3.12 due to the distutils removal; coqui-tts fixes this.
 # Install: pip install "anytran[coqui]"
 coqui = ["coqui-tts", "torch"]
+# chatterbox-tts (resemble-ai/chatterbox, Chatterbox-Turbo) enables zero-shot
+# voice-clone TTS and requires Python >= 3.10. NOTE: upstream pins
+# transformers==5.2.0 and torch==2.6.0, which conflict with the
+# transformers>=5.5.0 requirement of the translategemma/marianmt backends and
+# the "all" dependency group. Install this extra in a dedicated environment or
+# accept the transformer downgrade when using the chatterbox backend.
+# Install: pip install "anytran[chatterbox]"
+chatterbox = ["chatterbox-tts", "torch"]
 # IndexTTS is not published on PyPI; install it manually first.
 # The upstream repo uses Git LFS for example audio files which may exceed the LFS
 # budget. Use GIT_LFS_SKIP_SMUDGE=1 to skip those large files (not needed at runtime):

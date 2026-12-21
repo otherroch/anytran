@@ -811,7 +811,7 @@ class TestVoiceBackendCLI(unittest.TestCase):
 
     def test_all_backend_choices_accepted(self):
         """Every documented --voice-backend choice must parse without error."""
-        for backend in ("auto", "gtts", "piper", "custom", "fish", "indextts", "coqui"):
+        for backend in ("auto", "gtts", "piper", "custom", "fish", "indextts", "coqui", "chatterbox"):
             data = self._parse_genconfig(["anytran", "--voice-backend", backend])
             self.assertEqual(data["voice_backend"], backend,
                              f"Expected voice_backend={backend!r}")
