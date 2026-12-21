@@ -76,6 +76,22 @@ except Exception:
     _FishServeTTSRequest = None
     FISH_TTS_AVAILABLE = False
 
+try:
+    from chatterbox.tts import ChatterboxTTS
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    from chatterbox.tts_turbo import ChatterboxTurboTTS
+    import torchaudio as ta
+    CHATTERBOX_AVAILABLE = True
+except ImportError:
+    ChatterboxTTS = None
+    ChatterboxMultilingualTTS = None
+    ChatterboxTurboTTS = None
+    ta = None
+    CHATTERBOX_AVAILABLE = False
+
+# Cache for Chatterbox models
+_chatterbox_model_cache = {}
+
 import tempfile
 
 import librosa
@@ -246,6 +262,86 @@ def ensure_piper_voice_available(voice_model, verbose=False):
         try:
             from piper.download_voices import download_voice
             from pathlib import Path
+def _load_chatterbox_model(model_type, device="cpu"):
+    \"\"\"
+    Load and cache a Chatterbox TTS model based on the specified type.
+    
+    Parameters:
+        model_type : str
+            The model variant to load: 'turbo', 'multilingual', or 'base'.
+        device : str
+            The torch device to use.
+            
+    Returns:
+        The loaded model instance.
+    \"\"\"
+    global _chatterbox_model_cache
+    
+    if model_type not in _chatterbox_model_cache:
+        if model_type == \"turbo\":
+            model = ChatterboxTurboTTS.from_pretrained(device=device)
+        elif model_type == \"multilingual\":
+            model = ChatterboxMultilingualTTS.from_pretrained(device=device)
+        else:
+            model = ChatterboxTTS.from_pretrained(device=device)
+        _chatterbox_model_cache[model_type] = model
+        
+    return _chatterbox_model_cache[model_type]
+
+
+def chatterbox_tts(text, voice_model, output_lang, output_wav, verbose=False):
+    \"\"\"
+    Synthesize text to audio using Chatterbox TTS with optional voice cloning.
+    
+    Parameters:
+        text : str
+            Text to synthesize.
+        voice_model : str
+            Either a path to a reference .wav file for cloning, 
+            or a model type ('turbo', 'multilingual', 'base').
+        output_lang : str
+            Target language code (e.g., 'en', 'fr').
+        output_wav : str
+            Path to save the resulting wav file.
+        verbose : bool
+            Whether to print debug information.
+            
+    Returns:
+        bool: True if synthesis was successful, False otherwise.
+    \"\"\"
+    if not CHATTERBOX_AVAILABLE:
+        if verbose:
+            print(\"[ChatterboxTTS][ERROR] Chatterbox library not available.\")
+        return False
+
+    try:
+        # Determine device
+        device = \"cpu\"
+        if torch and torch.cuda.is_available():
+            device = \"cuda\"
+        elif torch and torch.backends.mps.is_available():
+            device = \"mps\"
+
+        # Determine if we are cloning or using a specific model
+        # If voice_model is a path to a .wav file, we use the base model and clone the voice.
+        if voice_model and (voice_model.endswith(\".wav\") or voice_model.endswith(\".wavai\")):\n            model_type = \"base\"\n            audio_prompt = voice_model\n        else:\n            # Use the specified model type or default to 'base'\n            model_type = voice_model if voice_model in [\"turbo\", \"multilingual\", \"base\"] else \"base\"\n            audio_prompt = None
+
+        model = _load_chatterbox_model(model_type, device)
+        
+        # Handle multilingual specific options
+        kwargs = {}
+        if model_type == \"multilingual\":\n            lang_base = (output_lang or \"en\").split(\"-\")[0].split(\"_\")[0].lower()\n            # In a real scenario, we'd map lang_base to chatterbox language_ids\n            # For now, we pass the base language\n            kwargs[\"language_id\"] = lang_base
+
+        if audio_prompt:\n            if verbose:\n                print(f\"[ChatterboxTTS] Cloning voice from: {audio_prompt}\")\n            wav = model.generate(text, audio_prompt_path=audio_prompt, **kwargs)\n        else:\n            wav = model.generate(text, **kwargs)
+
+        # Save the output
+        # wav is a torch tensor. We can use torchaudio or convert to numpy.
+        if ta:\n            ta.save(output_wav, wav, model.sr)\n        else:\n            # Fallback to soundfile\n            audio_np = wav.detach().cpu().numpy().squeeze()\n            sf.write(output_wav, audio_np, model.sr)
+
+        if verbose:\n            print(f\"[ChatterboxTTS] ✓ Synthesis successful, saved to {output_wav}\")\n        return True
+
+    except Exception as exc:\n        print(f\"[ChatterboxTTS][ERROR] TTS exception: {exc}\")\n        return False\n
+
             models_dir = Path("./models")
             models_dir.mkdir(parents=True, exist_ok=True)
             download_voice(voice_model, models_dir)
@@ -1208,6 +1304,8 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
     use_fish = voice_backend == "fish"
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
+    use_chatterbox = voice_backend == \"chatterbox\"
+    chatterbox_model = voice_model
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
@@ -1220,6 +1318,54 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
 
     tts_pcm = None
     try:
+        # Chatterbox TTS backend
+        if use_chatterbox:
+            if verbose:
+                print(f\"[TTS] Using Chatterbox backend\")
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=\".wav\") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                chatterbox_success = chatterbox_tts(
+                    translated_text,
+                    chatterbox_model,
+                    output_lang,
+                    tts_fp_path,
+                    verbose=verbose,
+                )
+                if chatterbox_success:
+                    if verbose:
+                        print(f\"[TTS] Chatterbox result: SUCCESS (model={chatterbox_model})\")
+                    audio_data, sr = sf.read(tts_fp_path)
+                    if not audio_data.size:
+                        if verbose:
+                            print(f\"[TTS] Chatterbox result: no data\")
+                        use_chatterbox = False
+                    else:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                            if not audio_data.size:
+                                if verbose:
+                                    print(f\"[TTS] librosa resample result: no data\")
+                                use_chatterbox = False
+                        if use_chatterbox and audio_data.size:
+                            tts_pcm = (np.clip(audio_data, -1.0, 1.0) * 32767).astype(np.int16)
+                            if verbose:
+                                print(f\"[TTS] Chatterbox synthesis complete: {len(tts_pcm)} samples\")
+                            return tts_pcm
+                else:
+                    if verbose:
+                        print(f\"[TTS] Chatterbox failed, falling back to gTTS\")
+                    use_chatterbox = False
+            except Exception as chatterbox_exc:
+                if verbose:
+                    print(f\"[TTS] Chatterbox synthesis failed: {chatterbox_exc}\")
+                use_chatterbox = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, \"KEEP_TEMP\", False):
+                    os.remove(tts_fp_path)
+
         # Fish TTS backend (fish-speech)
         if use_fish:
             if verbose:
@@ -1648,6 +1794,8 @@ def synthesize_tts_pcm_with_cloning(
     use_fish = voice_backend == "fish"
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
+    use_chatterbox = voice_backend == \"chatterbox\"
+    chatterbox_model = voice_model
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
@@ -1660,6 +1808,51 @@ def synthesize_tts_pcm_with_cloning(
     try:
         global _cached_matched_voice
         global _cached_output_lang
+
+        # Chatterbox backend with voice matching uses zero-shot voice cloning
+        if use_chatterbox and voice_match and reference_audio is not None:
+            if verbose:
+                print(\"==========================================\")
+                print(\"CHATTERBOX VOICE CLONING (--voice-match)\")
+                print(\"==========================================\")
+                print(f\"Using reference audio for zero-shot voice cloning with chatterbox\")
+
+            # Save reference audio to a temporary file for chatterbox_tts
+            with tempfile.NamedTemporaryFile(delete=False, suffix=\".wav\") as ref_fp:
+                ref_path = ref_fp.name
+                sf.write(ref_path, reference_audio, reference_sample_rate)
+
+            try:
+                # Use the reference audio path as the voice_model for cloning
+                # We use a temporary output file for the synthesis
+                with tempfile.NamedTemporaryFile(delete=False, suffix=\".wav\") as tts_fp:
+                    tts_path = tts_fp.name
+                
+                success = chatterbox_tts(
+                    translated_text,
+                    ref_path, # Use reference audio path for cloning
+                    output_lang,
+                    tts_path,
+                    verbose=verbose,
+                )
+
+                if success:
+                    audio_data, sr = sf.read(tts_path)
+                    if audio_data.size:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                        if audio_data.size:
+                            tts_pcm = (audio_data * 32768).astype(np.int16)
+                            if verbose:
+                                print(f\"[TTS] Chatterbox voice cloning complete: {len(tts_pcm)} samples\")
+                                print(\"==========================================\")
+                            return tts_pcm
+            finally:
+                import builtins
+                if os.path.exists(ref_path) and not getattr(builtins, \"KEEP_TEMP\", False):
+                    os.remove(ref_path)
+                if 'tts_path' in locals() and os.path.exists(tts_path) and not getattr(builtins, \"KEEP_TEMP\", False):
+                    os.remove(tts_path)
 
         # Fish backend with voice matching uses zero-shot voice cloning
         if use_fish and voice_match and reference_audio is not None:
