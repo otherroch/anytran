@@ -8,7 +8,7 @@ The voice matching feature allows the output voice (slate-voice) to match the in
 
 1. **`--voice-match`**: Automatically selects the best matching Piper TTS voice based on the input speaker's characteristics (pitch, gender, etc.)
 
-For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
+For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`, `voxcpm`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
 
 ## Installation
 
@@ -87,6 +87,29 @@ anytran --rtsp rtsp://camera-url \
 `en`, `es`, `fr`, `de`, `it`, `pt`, `pl`, `tr`, `ru`, `nl`, `cs`, `ar`, `zh-cn`, `hu`, `ko`, `ja`, `hi`
 
 Install: `pip install "anytran[coqui]"`
+
+### Voice cloning with VoxCPM (--voice-backend voxcpm --voice-match)
+
+When `--voice-match` is used with the `voxcpm` backend, anytran supplies a reference audio
+clip from the input stream to VoxCPM 2 for zero-shot voice cloning:
+
+```bash
+# Zero-shot voice cloning with VoxCPM 2
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm --voice-match
+
+# Real-time RTSP with VoxCPM voice cloning
+anytran --rtsp rtsp://camera-url \
+  --output-lang fr \
+  --slate-voice french.wav \
+  --voice-backend voxcpm \
+  --voice-match \
+  --verbose
+```
+
+**Supported languages for VoxCPM 2:** 30 languages — language is inferred automatically from the input text, so no language mapping is needed.
+
+Install: `pip install "anytran[voxcpm]"`
 
 ## Combining with Other Features
 
