@@ -129,7 +129,7 @@ These options save or output the English transcription from Stage 1.
 - **When it runs**: Only if voice output is requested
 - **TTS engine**:
   - Default: auto (Piper if available, otherwise gTTS)
-  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui)
+  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, chatterbox)
 
 ---
 
@@ -158,7 +158,7 @@ These options save or output the translated text (or re-output if `output-lang` 
   - If `output-lang` = `en`: Reads English text aloud
 - **TTS engine**:
   - Default: auto (Piper if available, otherwise gTTS)
-  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui)
+  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, chatterbox)
   - Default: `output-lang` (or `en` if output-lang is `en`)
   - Can be overridden with `--voice-lang`
 - **Interactions**:
@@ -357,7 +357,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
 
 ### `--voice-backend <backend>`
 - **Type**: Choice
-- **Choices**: `auto`, `gtts`, `piper`, `custom`, `fish`, `indextts`, `coqui`
+- **Choices**: `auto`, `gtts`, `piper`, `custom`, `fish`, `indextts`, `coqui`, `chatterbox`
 - **Default**: `auto`
 - **Purpose**: Select the TTS engine for voice synthesis
 - **Options**:
@@ -368,6 +368,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - `fish`: fish-speech local neural TTS (supports voice cloning)
   - `indextts`: IndexTTS local neural TTS (supports voice cloning via speaker prompt)
   - `coqui`: coqui-tts XTTS v2 local neural TTS (Python 3.12-compatible, 17 languages, supports zero-shot voice cloning)
+  - `chatterbox`: chatterbox-tts local neural TTS (Resemble AI Chatterbox-Turbo, 23 languages, zero-shot voice cloning)
 - **Benefits of `piper`**:
   - Faster (no network calls)
   - Private (no data sent to external services)
@@ -390,18 +391,23 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - XTTS v2: high-quality, multi-lingual neural TTS (17 languages)
   - Zero-shot voice cloning with `--voice-match`
   - CUDA auto-detected; falls back to CPU
+- **Benefits of `chatterbox`**:
+  - Resemble AI Chatterbox-Turbo: very natural zero-shot voice cloning from a short reference clip
+  - 23 languages supported; unsupported codes fall back to English
+  - CUDA/MPS auto-detected; falls back to CPU
 - **Requirements**:
   - `piper`: `pip install -e .[piper]`
   - `custom`: `pip install -e .[custom]`
   - `fish`: `pip install -e .[fish]`
   - `indextts`: `GIT_LFS_SKIP_SMUDGE=1 pip install git+https://github.com/index-tts/index-tts.git && pip install 'anytran[index-tts]'`
   - `coqui`: `pip install 'anytran[coqui]'`
+  - `chatterbox`: `pip install 'anytran[chatterbox]'` (Python ≥ 3.10; upstream pins `transformers==5.2.0` — install on its own, see [TTS_BACKENDS.md](TTS_BACKENDS.md))
 - **Fallback**: `auto` falls back to gTTS if Piper is not found; `piper` also falls back to gTTS if not installed
 - **Interactions**:
   - Works with `--scribe-voice` and `--slate-voice`
-  - `--voice-model`: Selects the model when using `piper`, `custom`, `fish`, `indextts`, or `coqui`
+  - `--voice-model`: Selects the model when using `piper`, `custom`, `fish`, `indextts`, `coqui`, or `chatterbox`
   - `--voice-lang`: May override voice language
-  - `--voice-match`: Can supply reference audio for voice cloning with `custom` (Base model), `fish`, `indextts`, and `coqui` backends; auto-selects voice for `piper`
+  - `--voice-match`: Can supply reference audio for voice cloning with `custom` (Base model), `fish`, `indextts`, `coqui`, and `chatterbox` backends; auto-selects voice for `piper`
   - See [TTS_BACKENDS.md](TTS_BACKENDS.md) for detailed per-backend guidance
 
 ### `--voice-model <voice-model>`
@@ -424,12 +430,15 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
     - `IndexTeam/IndexTTS-2` (default)
   - `coqui`: coqui-tts model identifier
     - `tts_models/multilingual/multi-dataset/xtts_v2` (default — XTTS v2, 17 languages)
+  - `chatterbox`: HuggingFace repo containing a Chatterbox checkpoint
+    - `ResembleAI/chatterbox` (default — Chatterbox-Turbo)
 - **Finding Piper voices**: Check Piper documentation or available voice list
 - **Interactions**:
   - Ignored when `--voice-backend gtts` is selected
   - For `piper`: specifies the voice model
   - For `custom`, `fish`, `indextts`: specifies the HuggingFace model repo
   - For `coqui`: specifies the coqui-tts model identifier (must start with `tts_models/`)
+  - For `chatterbox`: specifies the HuggingFace repo (defaults to `ResembleAI/chatterbox`)
   - `--voice-lang`: Does not override voice, but should match voice language for Piper
 
 ### `--voice-lang <code>`

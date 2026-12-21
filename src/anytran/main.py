@@ -166,7 +166,7 @@ Examples:
     
     # Voice (TTS) options
     voice_group = parser.add_argument_group("voice options (text-to-speech / Stage 3)")
-    voice_group.add_argument("--voice-backend", type=str, default="auto", choices=["piper", "gtts", "custom", "fish", "indextts", "coqui", "auto"], help="TTS backend. 'auto' (default) prefers Piper if available and falls back to gTTS otherwise. Use 'piper' to force Piper TTS, 'gtts' to force Google TTS, 'custom' to use Qwen3-TTS CustomVoice/Base models, 'fish' to use fish-speech (supports fishaudio/s1-mini and fishaudio/fish-speech-1.5 models), 'indextts' to use IndexTTS (supports IndexTeam/IndexTTS-2 and compatible models; can optionally use --voice-match to supply a speaker prompt; install with: GIT_LFS_SKIP_SMUDGE=1 pip install git+https://github.com/index-tts/index-tts.git && pip install 'anytran[index-tts]'), or 'coqui' to use coqui-tts XTTS v2 (Python 3.12-compatible, supports 17 languages and zero-shot voice cloning via --voice-match; install with: pip install 'anytran[coqui]').")
+    voice_group.add_argument("--voice-backend", type=str, default="auto", choices=["piper", "gtts", "custom", "fish", "indextts", "coqui", "chatterbox", "auto"], help="TTS backend. 'auto' (default) prefers Piper if available and falls back to gTTS otherwise. Use 'piper' to force Piper TTS, 'gtts' to force Google TTS, 'custom' to use Qwen3-TTS CustomVoice/Base models, 'fish' to use fish-speech (supports fishaudio/s1-mini and fishaudio/fish-speech-1.5 models), 'indextts' to use IndexTTS (supports IndexTeam/IndexTTS-2 and compatible models; can optionally use --voice-match to supply a speaker prompt; install with: GIT_LFS_SKIP_SMUDGE=1 pip install git+https://github.com/index-tts/index-tts.git && pip install 'anytran[index-tts]'), 'coqui' to use coqui-tts XTTS v2 (Python 3.12-compatible, supports 17 languages and zero-shot voice cloning via --voice-match; install with: pip install 'anytran[coqui]'), or 'chatterbox' to use Chatterbox-Turbo (zero-shot voice cloning via --voice-match, 23 languages via the multilingual model; requires Python >= 3.10; install with: pip install 'anytran[chatterbox]').")
     voice_group.add_argument("--voice-model", type=str, default="en_US-lessac-medium", help="Voice model name for TTS (default: en_US-lessac-medium). Used as the Piper voice model when --voice-backend piper is selected.")
     voice_group.add_argument("--voice-lang", type=str, help="Override TTS language")
     voice_group.add_argument("--voice-match", action="store_true", help="Auto-select Piper voice based on input voice characteristics")
@@ -553,6 +553,18 @@ def _validate_pipeline_args(args, parser):
                 args.voice_backend = "gtts"
         except (subprocess.TimeoutExpired, FileNotFoundError):
             print("Warning: --voice-backend piper specified but Piper not found.")
+            print("Falling back to gTTS.")
+            args.voice_backend = "gtts"
+
+    # Chatterbox check
+    if args.voice_backend == "chatterbox":
+        try:
+            from .tts import CHATTERBOX_AVAILABLE
+        except Exception:
+            CHATTERBOX_AVAILABLE = False
+        if not CHATTERBOX_AVAILABLE:
+            print("Warning: --voice-backend chatterbox specified but chatterbox-tts is not installed.")
+            print("Install with: pip install 'anytran[chatterbox]' (requires Python >= 3.10)")
             print("Falling back to gTTS.")
             args.voice_backend = "gtts"
 

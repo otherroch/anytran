@@ -49,6 +49,23 @@ except Exception:
     _CoquiTTS = None
     COQUI_TTS_AVAILABLE = False
 
+# ── Chatterbox TTS (resemble-ai/chatterbox) ─────────────────────────────────
+# chatterbox-tts provides Chatterbox-Turbo, a 350M-parameter zero-shot voice
+# cloning TTS model.  Requires Python >= 3.10.  Install: pip install "anytran[chatterbox]"
+try:
+    from chatterbox.tts import ChatterboxTTS as _ChatterboxTTS
+    CHATTERBOX_AVAILABLE = True
+except Exception:
+    _ChatterboxTTS = None
+    CHATTERBOX_AVAILABLE = False
+
+try:
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS as _ChatterboxMultilingualTTS
+    CHATTERBOX_MTL_AVAILABLE = True
+except Exception:
+    _ChatterboxMultilingualTTS = None
+    CHATTERBOX_MTL_AVAILABLE = False
+
 try:
     from fish_speech.inference_engine import TTSInferenceEngine as _FishTTSInferenceEngine
     from fish_speech.models.text2semantic.inference import launch_thread_safe_queue as _fish_launch_llama_queue
@@ -122,12 +139,35 @@ _custom_model_cache = {}
 _fish_model_cache = {}
 _indextts_model_cache = {}
 _coqui_model_cache = {}
+_chatterbox_model_cache = {}
 
 _INDEXTTS_DEFAULT_MODEL = "IndexTeam/IndexTTS-2"
 
 # Default coqui-tts model: XTTS v2 is the multi-lingual, voice-cloning model.
 # Install: pip install "anytran[coqui]"
 _COQUI_DEFAULT_MODEL = "tts_models/multilingual/multi-dataset/xtts_v2"
+
+# Default Chatterbox model: ResembleAI Chatterbox-Turbo (350M, zero-shot voice
+# cloning, 23-language multilingual variant).  Requires Python >= 3.10.
+# Install: pip install "anytran[chatterbox]"
+_CHATTERBOX_DEFAULT_MODEL = "ResembleAI/chatterbox"
+_CHATTERBOX_MODEL_ALIASES = {
+    "chatterbox": _CHATTERBOX_DEFAULT_MODEL,
+    "chatterbox-turbo": _CHATTERBOX_DEFAULT_MODEL,
+    "turbo": _CHATTERBOX_DEFAULT_MODEL,
+}
+_CHATTERBOX_MULTILINGUAL_ALIASES = {
+    "multilingual",
+    "chatterbox-multilingual",
+}
+
+# Language codes supported by the Chatterbox multilingual model (23 languages,
+# 2-letter ISO 639-1 codes).
+_CHATTERBOX_LANGUAGES = frozenset({
+    "ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi",
+    "it", "ja", "ko", "ms", "nl", "no", "pl", "pt", "ru", "sv",
+    "sw", "tr", "zh",
+})
 
 # XTTS v2 supported language codes (ISO 639-1 / XTTS-specific).
 _COQUI_XTTS_LANGUAGES = frozenset({
@@ -1130,6 +1170,230 @@ def coqui_tts(text, voice_model, output_lang, output_wav,
         return False
 
 
+def _map_to_chatterbox_language(output_lang):
+    """
+    Map a BCP-47 / locale-style language code to a Chatterbox language code.
+
+    The Chatterbox multilingual model uses 2-letter ISO 639-1 codes.  Unknown
+    or unsupported languages fall back to ``"en"`` so synthesis still works.
+
+    Args:
+        output_lang: Output language code (e.g. "en", "en-US", "zh", "fr-FR").
+
+    Returns:
+        A Chatterbox-supported language code string.
+    """
+    if not output_lang:
+        return "en"
+    base = output_lang.split("-")[0].split("_")[0].lower()
+    if base in _CHATTERBOX_LANGUAGES:
+        return base
+    return "en"
+
+
+def _resolve_chatterbox_model_config(voice_model, output_lang):
+    """
+    Resolve chatterbox model settings from ``--voice-model`` and ``--output-lang``.
+
+    Returns:
+        Tuple ``(model_name, use_multilingual)``.
+    """
+    model_raw = (voice_model or "").strip()
+    model_lower = model_raw.lower()
+    lang = _map_to_chatterbox_language(output_lang)
+
+    model_name = _CHATTERBOX_MODEL_ALIASES.get(model_lower, model_raw)
+    if not model_name:
+        model_name = _CHATTERBOX_DEFAULT_MODEL
+
+    if model_lower in _CHATTERBOX_MULTILINGUAL_ALIASES:
+        use_multilingual = True
+        model_name = _CHATTERBOX_DEFAULT_MODEL
+    elif model_lower in _CHATTERBOX_MODEL_ALIASES:
+        use_multilingual = False
+    else:
+        use_multilingual = (model_name == _CHATTERBOX_DEFAULT_MODEL) and lang != "en"
+
+    return model_name, use_multilingual
+
+
+def _load_chatterbox_engine(model_name, verbose=False, multilingual=False):
+    """
+    Load a Chatterbox engine and cache it for reuse.
+
+    ``model_name`` may be a Hugging Face repo id (e.g. "ResembleAI/chatterbox")
+    or a local checkpoint directory.  ``ChatterboxTTS.from_pretrained`` ignores
+    custom repo ids and always loads the official ResembleAI checkpoint; to use
+    a custom checkpoint, pass its local directory path instead.
+
+    Args:
+        model_name: Hugging Face repo id or local checkpoint directory.
+        verbose: Print debug information.
+        multilingual: Load the multilingual (ChatterboxMultilingualTTS) model.
+
+    Returns:
+        Loaded engine object, or None on failure.
+    """
+    global _chatterbox_model_cache
+    import traceback as _traceback
+
+    try:
+        device = "cpu"
+        try:
+            import torch as _torch
+            if _torch.cuda.is_available():
+                device = "cuda"
+            elif hasattr(_torch.backends, "mps") and _torch.backends.mps.is_available():
+                device = "mps"
+        except Exception:
+            device = "cpu"
+
+        cache_key = (model_name, bool(multilingual), device)
+        if cache_key in _chatterbox_model_cache:
+            return _chatterbox_model_cache[cache_key]
+
+        if verbose:
+            kind = "multilingual" if multilingual else "english"
+            print(f"[ChatterboxTTS] Loading {kind} model '{model_name}' on device: {device}")
+
+        if os.path.isdir(model_name):
+            if multilingual:
+                if _ChatterboxMultilingualTTS is None:
+                    print("[ChatterboxTTS][ERROR] Multilingual model requested but unavailable")
+                    return None
+                engine = _ChatterboxMultilingualTTS.from_local(model_name, device)
+            else:
+                engine = _ChatterboxTTS.from_local(model_name, device)
+        else:
+            if multilingual:
+                if _ChatterboxMultilingualTTS is None:
+                    print("[ChatterboxTTS][ERROR] Multilingual model requested but unavailable")
+                    return None
+                engine = _ChatterboxMultilingualTTS.from_pretrained(device=device)
+            else:
+                engine = _ChatterboxTTS.from_pretrained(device=device)
+
+        _chatterbox_model_cache[cache_key] = engine
+        if verbose:
+            print("[ChatterboxTTS] ✓ Engine loaded successfully")
+        return engine
+    except Exception as exc:
+        print(f"[ChatterboxTTS][ERROR] Failed to load engine: {exc}")
+        _traceback.print_exc()
+        return None
+
+
+def chatterbox_tts(text, voice_model, output_lang, output_wav,
+                   reference_audio=None, reference_sample_rate=16000, verbose=False):
+    """
+    Synthesize text to audio using Chatterbox-Turbo (resemble-ai/chatterbox).
+
+    Args:
+        text: Input text to synthesize.
+        voice_model: Hugging Face repo id or local checkpoint directory.  When
+            empty or not a valid Chatterbox identifier, the default
+            (ResembleAI/chatterbox) model is used.
+        output_lang: Output language code (used to pick the language for the
+            multilingual model; the English-only model ignores it).
+        output_wav: Path to write the synthesized WAV file.
+        reference_audio: Optional 1-D audio array for zero-shot voice cloning
+            (mirrors the coqui_tts ``reference_audio`` argument).  Float audio
+            is assumed to be in [-1, 1]; int16 audio is used as-is.
+        reference_sample_rate: Sample rate of ``reference_audio``.
+        verbose: Print debug information.
+
+    Returns:
+        True if synthesis succeeded, False otherwise.
+    """
+    global _chatterbox_model_cache
+
+    try:
+        if not CHATTERBOX_AVAILABLE:
+            print("[ChatterboxTTS][ERROR] chatterbox-tts is not installed. "
+                  "Install with: pip install 'anytran[chatterbox]' (requires Python >= 3.10)")
+            return False
+
+        model_name, model_wants_multilingual = _resolve_chatterbox_model_config(voice_model, output_lang)
+        cb_lang = _map_to_chatterbox_language(output_lang)
+        use_mtl = model_wants_multilingual and CHATTERBOX_MTL_AVAILABLE and _ChatterboxMultilingualTTS is not None
+
+        if verbose:
+            print("==========================================")
+            print(f"[ChatterboxTTS] Synthesizing: {text[:60]}{'...' if len(text) > 60 else ''}")
+            print(f"[ChatterboxTTS] Model: {model_name} | lang: {cb_lang} | mtl: {use_mtl}")
+            print("==========================================")
+
+        engine = _load_chatterbox_engine(model_name, verbose=verbose, multilingual=use_mtl)
+        if engine is None:
+            return False
+
+        # Prepare generation kwargs.  The reference audio is written to a temp
+        # WAV file and passed as audio_prompt_path for zero-shot voice cloning.
+        gen_kwargs = {}
+        ref_fp_path = None
+        if reference_audio is not None:
+            if verbose:
+                print(f"[ChatterboxTTS] Using reference audio for zero-shot voice cloning ({len(reference_audio)} samples)")
+            try:
+                import io
+                import wave as _wave
+                ref = np.asarray(reference_audio)
+                if ref.ndim > 1:
+                    ref = np.mean(ref, axis=-1)
+                if np.issubdtype(ref.dtype, np.floating):
+                    ref = (np.clip(ref, -1.0, 1.0) * 32767).astype(np.int16)
+                else:
+                    ref = ref.astype(np.int16)
+                buf = io.BytesIO()
+                with _wave.open(buf, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(reference_sample_rate or 16000)
+                    wf.writeframes(ref.tobytes())
+                buf.seek(0)
+                ref_fp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+                ref_fp.write(buf.getvalue())
+                ref_fp.close()
+                ref_fp_path = ref_fp.name
+                gen_kwargs["audio_prompt_path"] = ref_fp_path
+            except Exception as ref_exc:
+                print(f"[ChatterboxTTS][WARN] Failed to prepare reference audio: {ref_exc}")
+
+        try:
+            if use_mtl:
+                wav = engine.generate(text, cb_lang, **gen_kwargs)
+            else:
+                if cb_lang != "en" and verbose:
+                    print(f"[ChatterboxTTS][WARN] Multilingual model unavailable; using English model for language '{cb_lang}'")
+                wav = engine.generate(text, **gen_kwargs)
+
+            # Convert the (1, N) float32 tensor/array to a 1-D numpy array.
+            try:
+                import torch as _torch
+                if isinstance(wav, _torch.Tensor):
+                    wav_np = wav.detach().cpu().numpy().reshape(-1)
+                else:
+                    wav_np = np.asarray(wav, dtype=np.float32).reshape(-1)
+            except Exception:
+                wav_np = np.asarray(wav, dtype=np.float32).reshape(-1)
+
+            sr = int(getattr(engine, "sr", 24000))
+            sf.write(output_wav, wav_np, sr)
+            if verbose:
+                print(f"[ChatterboxTTS] ✓ Synthesis successful, saved to {output_wav} (sr={sr}, samples={len(wav_np)})")
+            return True
+        finally:
+            import builtins
+            if ref_fp_path and os.path.exists(ref_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+                os.remove(ref_fp_path)
+
+    except Exception as exc:
+        print(f"[ChatterboxTTS][ERROR] TTS exception: {exc}")
+        import traceback
+        traceback.print_exc()
+        return False
+
+
 def play_output(translated_text, lang="en", play_audio=True, wav_file=None, rate=16000, voice_backend="gtts", voice_model=None):
     use_piper = voice_backend == "piper"
     piper_voice = voice_model
@@ -1208,11 +1472,13 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
     use_fish = voice_backend == "fish"
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
+    use_chatterbox = voice_backend == "chatterbox"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
     coqui_model = voice_model
+    chatterbox_model = voice_model
     lang_base = (output_lang or "en").split("-")[0].split("_")[0].lower()
     
     if not translated_text:
@@ -1380,6 +1646,56 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
+        # Chatterbox TTS backend (chatterbox-tts / Chatterbox-Turbo)
+        if use_chatterbox:
+            if verbose:
+                print(f"[TTS] Using Chatterbox (chatterbox-tts) backend")
+
+            chatterbox_model, _ = _resolve_chatterbox_model_config(chatterbox_model, output_lang)
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                chatterbox_success = chatterbox_tts(
+                    translated_text,
+                    chatterbox_model,
+                    output_lang,
+                    tts_fp_path,
+                    verbose=verbose,
+                )
+                if chatterbox_success:
+                    if verbose:
+                        print(f"[TTS] Chatterbox result: SUCCESS (model={chatterbox_model})")
+                    audio_data, sr = sf.read(tts_fp_path)
+                    if not audio_data.size:
+                        if verbose:
+                            print(f"[TTS] Chatterbox result: no data")
+                        use_chatterbox = False
+                    else:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                            if not audio_data.size:
+                                if verbose:
+                                    print(f"[TTS] librosa resample result: no data")
+                                use_chatterbox = False
+                        if use_chatterbox and audio_data.size:
+                            tts_pcm = (np.clip(audio_data, -1.0, 1.0) * 32767).astype(np.int16)
+                            if verbose:
+                                print(f"[TTS] Chatterbox synthesis complete: {len(tts_pcm)} samples")
+                            return tts_pcm
+                else:
+                    if verbose:
+                        print(f"[TTS] Chatterbox TTS failed, falling back to gTTS")
+                    use_chatterbox = False
+            except Exception as chatterbox_exc:
+                if verbose:
+                    print(f"[TTS] Chatterbox synthesis failed: {chatterbox_exc}")
+                use_chatterbox = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+                    os.remove(tts_fp_path)
+
         # Custom TTS backend (Qwen3-TTS)
         if use_custom:
             if verbose:
@@ -1521,7 +1837,7 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
-        if not use_piper and not use_custom and not use_fish and not use_indextts and not use_coqui:
+        if not use_piper and not use_custom and not use_fish and not use_indextts and not use_coqui and not use_chatterbox:
             if not _ensure_gtts_available(verbose=verbose):
                 return None
             tts_lang = lang_base
@@ -1602,18 +1918,21 @@ def synthesize_tts_pcm_with_cloning(
     reference_text : str or None
         Transcript of reference audio (improves voice cloning quality for custom backend)
     voice_backend : str
-        TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``, ``"indextts"``, or ``"coqui"`` (default: ``"gtts"``)
+        TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``, ``"indextts"``,
+        ``"coqui"``, or ``"chatterbox"`` (default: ``"gtts"``)
     voice_model : str or None
         Voice model name for TTS (used as the Piper voice when ``voice_backend`` is ``"piper"``,
         the Qwen3-TTS model when ``voice_backend`` is ``"custom"``, the fish-speech model
         when ``voice_backend`` is ``"fish"``, the IndexTTS model when ``voice_backend`` is ``"indextts"``,
-        or the coqui-tts model when ``voice_backend`` is ``"coqui"``)
+        the coqui-tts model when ``voice_backend`` is ``"coqui"``,
+        or the Chatterbox model when ``voice_backend`` is ``"chatterbox"``)
     voice_match : bool
         Auto-select Piper voice based on input voice features (for piper backend),
         use voice cloning with reference audio (for custom backend),
         perform zero-shot voice cloning (for fish backend),
         clone speaker voice from reference audio (for indextts backend),
-        or perform zero-shot voice cloning with coqui-tts (for coqui backend)
+        perform zero-shot voice cloning with coqui-tts (for coqui backend),
+        or perform zero-shot voice cloning with Chatterbox-Turbo (for chatterbox backend)
     verbose : bool
         Print debug information
     
@@ -1640,6 +1959,9 @@ def synthesize_tts_pcm_with_cloning(
 
     For coqui backend with voice_match, zero-shot voice cloning is performed
     using the reference audio as the speaker prompt (XTTS v2).
+
+    For chatterbox backend with voice_match, zero-shot voice cloning is performed
+    using the reference audio as the prompt (Chatterbox-Turbo).
     """ 
   
     
@@ -1648,11 +1970,13 @@ def synthesize_tts_pcm_with_cloning(
     use_fish = voice_backend == "fish"
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
+    use_chatterbox = voice_backend == "chatterbox"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
     coqui_model = voice_model
+    chatterbox_model = voice_model
 
     if not translated_text:
         return None
@@ -1827,6 +2151,62 @@ def synthesize_tts_pcm_with_cloning(
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
+        # Chatterbox backend with voice matching uses zero-shot voice cloning
+        if use_chatterbox and voice_match and reference_audio is not None:
+            if verbose:
+                print("==========================================")
+                print("CHATTERBOX VOICE CLONING (--voice-match)")
+                print("==========================================")
+                print("Using reference audio for zero-shot voice cloning with Chatterbox-Turbo")
+
+            chatterbox_model, _ = _resolve_chatterbox_model_config(chatterbox_model, output_lang)
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                chatterbox_success = chatterbox_tts(
+                    translated_text,
+                    chatterbox_model,
+                    output_lang,
+                    tts_fp_path,
+                    reference_audio=reference_audio,
+                    reference_sample_rate=reference_sample_rate,
+                    verbose=verbose,
+                )
+
+                if chatterbox_success:
+                    if verbose:
+                        print(f"[TTS] Chatterbox result: SUCCESS (model={chatterbox_model})")
+                    audio_data, sr = sf.read(tts_fp_path)
+                    if not audio_data.size:
+                        if verbose:
+                            print(f"[TTS] Chatterbox result: no data")
+                        use_chatterbox = False
+                    else:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                            if not audio_data.size:
+                                if verbose:
+                                    print(f"[TTS] librosa resample result: no data")
+                                use_chatterbox = False
+                        if use_chatterbox and audio_data.size:
+                            tts_pcm = (np.clip(audio_data, -1.0, 1.0) * 32767).astype(np.int16)
+                            if verbose:
+                                print(f"[TTS] Chatterbox synthesis complete: {len(tts_pcm)} samples")
+                            return tts_pcm
+                else:
+                    if verbose:
+                        print(f"[TTS] Chatterbox TTS failed, falling back to standard synthesis")
+                    use_chatterbox = False
+            except Exception as chatterbox_exc:
+                if verbose:
+                    print(f"[TTS] Chatterbox synthesis failed: {chatterbox_exc}")
+                use_chatterbox = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+                    os.remove(tts_fp_path)
+
         # Custom backend with voice matching uses Base model for voice cloning
         if use_custom and voice_match and reference_audio is not None:
             if verbose:
@@ -1981,10 +2361,13 @@ def synthesize_tts_pcm_with_cloning(
                         print(f"[TTS] Auto-selected {output_lang} Piper voice: {lang_voice} (language-aware selection)")
                     piper_voice = lang_voice
 
-        # Standard TTS synthesis (Coqui, IndexTTS, Fish, Piper, Custom, or gTTS)
+        # Standard TTS synthesis (Coqui, IndexTTS, Fish, Piper, Chatterbox, Custom, or gTTS)
         if use_coqui:
             backend = "coqui"
             model = coqui_model if (coqui_model and coqui_model.startswith("tts_models/")) else _COQUI_DEFAULT_MODEL
+        elif use_chatterbox:
+            backend = "chatterbox"
+            model, _ = _resolve_chatterbox_model_config(chatterbox_model, output_lang)
         elif use_indextts:
             backend = "indextts"
             model = indextts_model if (indextts_model and "/" in indextts_model) else _INDEXTTS_DEFAULT_MODEL

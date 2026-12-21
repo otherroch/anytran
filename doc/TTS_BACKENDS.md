@@ -18,6 +18,7 @@ The backend is selected with `--voice-backend`.
 | `fish`     | Local neural (fish-speech) | ✓ | ✓          | `pip install -e .[fish]`         |
 | `indextts` | Local neural (IndexTTS)    | ✓ | ✓          | see [IndexTTS install](#indextts-indexteamindextts-2) |
 | `coqui`    | Local neural (coqui-tts XTTS v2) | ✓ | ✓     | `pip install -e .[coqui]`        |
+| `chatterbox` | Local neural (chatterbox-tts) | ✓ | ✓ (zero-shot) | `pip install 'anytran[chatterbox]'` |
 
 ---
 
@@ -257,23 +258,81 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
+## `chatterbox` — chatterbox-tts (Resemble AI)
+
+Local neural TTS based on [chatterbox-tts](https://pypi.org/project/chatterbox-tts/), Resemble AI's
+open-source zero-shot voice-clone model (Chatterbox-Turbo, built on a Llama backbone).
+Delivers high-quality speech cloning from a short reference clip plus multilingual
+synthesis in 23 languages.
+
+- **Install**: `pip install "anytran[chatterbox]"` (requires Python ≥ 3.10)
+- **Offline**: Yes (after initial model download)
+- **GPU recommended**: Yes (CUDA/MPS auto-detected; falls back to CPU)
+
+> **Note on dependency pins**: upstream `chatterbox-tts` pins `transformers==5.2.0` and
+> `torch==2.6.0`, which conflicts with anytran extras that require `transformers>=5.5.0`.
+> Install the `chatterbox` extra on its own to avoid the conflict; it is deliberately
+> excluded from the `all` extra.
+
+### Models
+
+| Model | Description |
+|-------|-------------|
+| `ResembleAI/chatterbox` | Default (Chatterbox-Turbo). Zero-shot voice cloning, 23 languages. |
+
+Chatterbox supports 23 languages: `ar`, `da`, `de`, `el`, `en`, `es`, `fi`, `fr`, `he`, `hi`,
+`it`, `ja`, `ko`, `ms`, `nl`, `no`, `pl`, `pt`, `ru`, `sv`, `sw`, `tr`, `zh`.
+Unsupported language codes fall back to English.
+
+### Basic usage
+
+```bash
+# Synthesize in French (no voice cloning)
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend chatterbox
+```
+
+### Voice cloning with --voice-match
+
+When `--voice-match` is enabled, anytran passes a reference audio clip from the input stream
+to Chatterbox for zero-shot voice cloning. The synthesized speech will closely match the
+speaker's voice:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend chatterbox --voice-match
+```
+
+### Specifying a model
+
+Use `--voice-model` to override the default with any HuggingFace repo containing a
+Chatterbox checkpoint:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend chatterbox \
+  --voice-model ResembleAI/chatterbox
+```
+
+---
+
 ## Comparing backends
 
-| Feature | gtts | piper | custom | fish | indextts | coqui |
-|---------|------|-------|--------|------|----------|-------|
-| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ |
-| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended |
-| Language breadth | wide | wide | wide | wide | wide | 17 languages |
-| Naturalness | medium | good | excellent | excellent | excellent | excellent |
-| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow |
-| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Feature | gtts | piper | custom | fish | indextts | coqui | chatterbox |
+|---------|------|-------|--------|------|----------|-------|------------|
+| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ | ✓ (zero-shot) |
+| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended | recommended |
+| Language breadth | wide | wide | wide | wide | wide | 17 languages | 23 languages |
+| Naturalness | medium | good | excellent | excellent | excellent | excellent | excellent |
+| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow | slow |
+| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 ---
 
 ## See also
 
-- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, and coqui
+- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, coqui, and chatterbox
 - [Command Line Options Reference](OPTIONS.md) — full reference for `--voice-backend`, `--voice-model`, `--voice-lang`, and `--voice-match`
 - [Installation](INSTALLATION.md) — GPU support and per-feature install commands
 
