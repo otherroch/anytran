@@ -79,11 +79,9 @@ except Exception:
 
 # ── MOSS-TTS ────────────────────────────────────────────────────────────────
 try:
-    import moss_tts
     from transformers import AutoProcessor, AutoModel
     MOSS_TTS_AVAILABLE = True
 except ImportError:
-    moss_tts = None
     MOSS_TTS_AVAILABLE = False
 
 # ── VoxCPM 2 (OpenBMB) ─────────────────────────────────────────────────────
