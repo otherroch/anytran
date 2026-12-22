@@ -19,6 +19,8 @@ The backend is selected with `--voice-backend`.
 | `indextts` | Local neural (IndexTTS)    | ✓ | ✓          | see [IndexTTS install](#indextts-indexteamindextts-2) |
 | `coqui`    | Local neural (coqui-tts XTTS v2) | ✓ | ✓     | `pip install -e .[coqui]`        |
 | `voxcpm`   | Local neural (VoxCPM 2)           | ✓ | ✓     | `pip install "anytran[voxcpm]"`  |
+| `moss`     | Local neural (MOSS-TTS)           | ✓ | ✓     | `pip install moss-tts-local`      |
+
 
 ---
 
@@ -306,6 +308,7 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
+\n## `moss` — MOSS-TTS\n\nLocal neural TTS based on [MOSS-TTS](https://github.com/OpenMOSS/MOSS-TTS). Supports zero-shot voice cloning with a reference audio clip via `--voice-match`.\n\n- **Install**: `pip install moss-tts-local`\n- **Offline**: Yes (after initial model download from HuggingFace)\n- **GPU recommended**: Yes\n\n### Basic usage\n\n```bash\n# Synthesize without voice cloning\nanytran --input sample.wav --output-lang fr --slate-voice output.wav \\\n  --voice-backend moss\n```\n\n### Voice cloning with --voice-match\n\nWhen `--voice-match` is enabled, anytran passes a reference audio clip from the input stream to MOSS-TTS for zero-shot voice cloning:\n\n```bash\nanytran --input sample.wav --post-match --output-lang fr --slate-voice output.wav \\\n  --voice-backend moss\n```\n\n---\n\n
 ## Comparing backends
 
 | Feature | gtts | piper | custom | fish | indextts | coqui | voxcpm |
