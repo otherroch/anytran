@@ -8,7 +8,7 @@ The voice matching feature allows the output voice (slate-voice) to match the in
 
 1. **`--voice-match`**: Automatically selects the best matching Piper TTS voice based on the input speaker's characteristics (pitch, gender, etc.)
 
-For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`, `voxcpm`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
+For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`, `voxcpm`, `moss-tts`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
 
 ## Installation
 
@@ -110,6 +110,30 @@ anytran --rtsp rtsp://camera-url \
 **Supported languages for VoxCPM 2:** 30 languages — language is inferred automatically from the input text, so no language mapping is needed.
 
 Install: `pip install "anytran[voxcpm]"`
+
+### Voice cloning with MOSS-TTS (--voice-backend moss-tts --voice-match)
+
+When `--voice-match` is used with the `moss-tts` backend, anytran supplies a reference audio
+clip from the input stream to MOSS-TTS v1.5 for zero-shot voice cloning:
+
+```bash
+# Zero-shot voice cloning with MOSS-TTS v1.5
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend moss-tts --voice-match
+
+# Real-time RTSP with MOSS-TTS voice cloning
+anytran --rtsp rtsp://camera-url \
+  --output-lang fr \
+  --slate-voice french.wav \
+  --voice-backend moss-tts \
+  --voice-match \
+  --verbose
+```
+
+**Supported languages for MOSS-TTS v1.5:** 31 languages — the output language
+is passed as a language tag (e.g. `--output-lang fr` → `language="French"`).
+
+Install: `pip install "anytran[moss-tts]"` (Python ≥ 3.10, CUDA recommended)
 
 ## Combining with Other Features
 

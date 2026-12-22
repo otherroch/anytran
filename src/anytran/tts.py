@@ -87,6 +87,27 @@ except Exception:
     _VoxCPM = None
     VOXCPM_AVAILABLE = False
 
+# ── MOSS-TTS (OpenMOSS) ────────────────────────────────────────────────────
+# MOSS-TTS is not published on PyPI as an importable package; the checkpoints
+# are HuggingFace repos whose code is loaded with
+# ``AutoModel``/``AutoProcessor.from_pretrained(..., trust_remote_code=True)``
+# (see https://github.com/OpenMOSS/MOSS-TTS).  The remote processor imports
+# ``torchaudio`` at module level, so torch + torchaudio + transformers are
+# all required.  Install: pip install "anytran[moss-tts]" (CUDA strongly
+# recommended; upstream pins torch==2.9.1+cu128 / transformers==5.0.0).
+try:
+    from transformers import (
+        AutoModel as _MossAutoModel,
+        AutoProcessor as _MossAutoProcessor,
+    )
+    import torchaudio as _torchaudio  # noqa: F401  (required by remote code)
+    MOSS_TTS_AVAILABLE = bool(TORCH_AVAILABLE and _MossAutoModel is not None
+                              and _MossAutoProcessor is not None)
+except Exception:
+    _MossAutoModel = None
+    _MossAutoProcessor = None
+    MOSS_TTS_AVAILABLE = False
+
 import tempfile
 
 import librosa
@@ -134,6 +155,7 @@ _fish_model_cache = {}
 _indextts_model_cache = {}
 _coqui_model_cache = {}
 _voxcpm_model_cache = {}
+_moss_tts_model_cache = {}
 
 _INDEXTTS_DEFAULT_MODEL = "IndexTeam/IndexTTS-2"
 
@@ -144,6 +166,30 @@ _COQUI_DEFAULT_MODEL = "tts_models/multilingual/multi-dataset/xtts_v2"
 # Default VoxCPM 2 model: 2B tokenizer-free TTS, 30 languages, zero-shot
 # voice cloning, 48kHz output. Install: pip install "anytran[voxcpm]"
 _VOXCPM_DEFAULT_MODEL = "openbmb/VoxCPM2"
+
+# Default MOSS-TTS model: MOSS-TTS-v1.5 is the 8B ``MossTTSDelay`` flagship
+# (31 languages, zero-shot voice cloning, 24kHz mono, recommended for
+# production).  The 4B 48kHz-stereo ``MossTTSLocal`` variant
+# (``OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5``) can be selected with
+# --voice-model.  Install: pip install "anytran[moss-tts]"
+_MOSS_TTS_DEFAULT_MODEL = "OpenMOSS-Team/MOSS-TTS-v1.5"
+
+# Map ISO 639-1 codes (plus common aliases) to the full English language
+# names expected by ``processor.build_user_message(..., language=...)``
+# (e.g. ``language="French"``).  Covers the 31 languages supported by
+# MOSS-TTS-v1.5.  Unknown codes return None and no language tag is sent.
+_MOSS_TTS_LANG_MAP = {
+    "zh": "Chinese", "zho": "Chinese", "cmn": "Chinese",
+    "zh-cn": "Chinese", "zh_cn": "Chinese", "zh-tw": "Chinese",
+    "zh-hk": "Chinese", "yue": "Cantonese", "en": "English",
+    "ar": "Arabic", "cs": "Czech", "da": "Danish", "nl": "Dutch",
+    "fi": "Finnish", "fr": "French", "de": "German", "el": "Greek",
+    "he": "Hebrew", "hi": "Hindi", "hu": "Hungarian", "it": "Italian",
+    "ja": "Japanese", "ko": "Korean", "mk": "Macedonian", "ms": "Malay",
+    "fa": "Persian", "pl": "Polish", "pt": "Portuguese", "ro": "Romanian",
+    "ru": "Russian", "es": "Spanish", "sw": "Swahili", "sv": "Swedish",
+    "tl": "Tagalog", "th": "Thai", "tr": "Turkish", "vi": "Vietnamese",
+}
 
 # XTTS v2 supported language codes (ISO 639-1 / XTTS-specific).
 _COQUI_XTTS_LANGUAGES = frozenset({
@@ -1069,6 +1115,252 @@ def voxcpm_tts(text, voice_model, output_wav, reference_audio=None, reference_sa
         return False
 
 
+def _map_to_moss_tts_language(output_lang):
+    """Map an output language code to the English name MOSS-TTS expects.
+
+    ``processor.build_user_message`` takes a full English language name
+    (e.g. ``"French"``), not an ISO code.  Returns ``None`` for missing or
+    unrecognised codes so the caller omits the language tag entirely.
+    """
+    if not output_lang:
+        return None
+    return _MOSS_TTS_LANG_MAP.get(str(output_lang).strip().lower())
+
+
+def _load_moss_tts_engine(model_name, verbose=False):
+    """Load a MOSS-TTS model + processor via ``trust_remote_code``.
+
+    Returns a ``(model, processor, device)`` tuple on success, or ``None``
+    on failure.  Follows the upstream Quickstart: ``bfloat16`` + CUDA
+    (``float32`` on CPU), FlashAttention 2 when available on Ampere+
+    GPUs, SDPA otherwise, and the cuDNN-SDPA workaround for CUDA.
+    """
+    import importlib.util
+    import traceback as _traceback
+
+    try:
+        if not MOSS_TTS_AVAILABLE:
+            return None
+
+        import torch as _torch
+
+        device = "cuda" if _torch.cuda.is_available() else "cpu"
+        dtype = _torch.bfloat16 if device == "cuda" else _torch.float32
+
+        if device == "cuda":
+            # Disable the broken cuDNN SDPA backend (upstream workaround).
+            try:
+                _torch.backends.cuda.enable_cudnn_sdp(False)
+                _torch.backends.cuda.enable_flash_sdp(True)
+                _torch.backends.cuda.enable_mem_efficient_sdp(True)
+                _torch.backends.cuda.enable_math_sdp(True)
+            except Exception:
+                pass
+
+        if (
+            device == "cuda"
+            and importlib.util.find_spec("flash_attn") is not None
+            and dtype in {_torch.float16, _torch.bfloat16}
+            and _torch.cuda.get_device_capability()[0] >= 8
+        ):
+            attn_implementation = "flash_attention_2"
+        elif device == "cuda":
+            attn_implementation = "sdpa"
+        else:
+            attn_implementation = "eager"
+
+        if verbose:
+            print(f"[MOSS-TTS] Loading model '{model_name}' on {device} "
+                  f"(attn={attn_implementation})...")
+
+        processor = _MossAutoProcessor.from_pretrained(
+            model_name, trust_remote_code=True,
+        )
+        audio_tokenizer = getattr(processor, "audio_tokenizer", None)
+        if audio_tokenizer is not None:
+            try:
+                processor.audio_tokenizer = audio_tokenizer.to(device)
+            except Exception:
+                pass
+
+        model = _MossAutoModel.from_pretrained(
+            model_name,
+            trust_remote_code=True,
+            attn_implementation=attn_implementation,
+            dtype=dtype,
+        ).to(device)
+        model.eval()
+
+        if verbose:
+            print("[MOSS-TTS] ✓ Engine loaded successfully")
+        return model, processor, device
+
+    except Exception as exc:
+        print(f"[MOSS-TTS][ERROR] Failed to load engine: {exc}")
+        _traceback.print_exc()
+        return None
+
+
+def moss_tts(text, voice_model, output_lang, output_wav,
+             reference_audio=None, reference_sample_rate=16000, verbose=False):
+    """Synthesize text to audio using MOSS-TTS (OpenMOSS).
+
+    Default model is ``OpenMOSS-Team/MOSS-TTS-v1.5`` (8B ``MossTTSDelay``,
+    31 languages, zero-shot voice cloning).  When *reference_audio* is
+    provided it is written to a temporary WAV and passed as the
+    ``reference`` for voice cloning; otherwise the model uses its default
+    voice.  The decoded audio is written as a mono WAV at the model's
+    native sample rate (24 kHz for MOSS-TTS-v1.5, 48 kHz stereo for the
+    Local-Transformer v1.5 variant, downmixed to mono).
+
+    Parameters
+    ----------
+    text : str
+        Text to synthesize.
+    voice_model : str
+        HuggingFace model repo, e.g. ``"OpenMOSS-Team/MOSS-TTS-v1.5"``.
+        When *None* or an empty string the default is used.
+    output_lang : str
+        Output language code, e.g. ``"en"`` or ``"fr"``.  Mapped to the
+        English language name the processor expects; unknown codes omit
+        the language tag.
+    output_wav : str
+        Path to output WAV file.
+    reference_audio : np.ndarray or None
+        Reference audio for zero-shot voice cloning (int16 PCM or float32
+        in [-1, 1]).  When *None* the model's default voice is used.
+    reference_sample_rate : int
+        Sample rate of *reference_audio* (default: 16000 Hz).
+    verbose : bool
+        Print debug information.
+
+    Returns
+    -------
+    bool
+        ``True`` on success, ``False`` on any failure.
+    """
+    global _moss_tts_model_cache
+
+    try:
+        if not MOSS_TTS_AVAILABLE:
+            print("[MOSS-TTS][ERROR] MOSS-TTS dependencies are not installed. "
+                  "Install with: pip install 'anytran[moss-tts]'")
+            return False
+
+        model_name = voice_model if voice_model else _MOSS_TTS_DEFAULT_MODEL
+
+        if model_name in _moss_tts_model_cache:
+            if verbose:
+                print(f"[MOSS-TTS] Reusing cached engine for model: {model_name}")
+            model, processor, device = _moss_tts_model_cache[model_name]
+        else:
+            if verbose:
+                print(f"[MOSS-TTS] Loading model: {model_name}")
+            engine = _load_moss_tts_engine(model_name, verbose=verbose)
+            if engine is None:
+                return False
+            model, processor, device = engine
+            _moss_tts_model_cache[model_name] = engine
+
+        # Write the reference audio to a temporary WAV; the upstream
+        # processor accepts local paths in the ``reference`` list and
+        # resamples them to the model rate internally.
+        ref_fp_path = None
+        try:
+            message_kwargs = {"text": text}
+            language_name = _map_to_moss_tts_language(output_lang)
+            if language_name:
+                message_kwargs["language"] = language_name
+
+            if reference_audio is not None:
+                import io
+                import wave as _wave
+
+                ref_float = np.asarray(reference_audio, dtype=np.float32)
+                if ref_float.size and (ref_float.max() > 1.0 or ref_float.min() < -1.0):
+                    ref_float = ref_float / 32768.0
+                if ref_float.ndim > 1:
+                    ref_float = ref_float.reshape(-1)
+
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as ref_fp:
+                    ref_fp_path = ref_fp.name
+                wav_buffer = io.BytesIO()
+                with _wave.open(wav_buffer, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(int(reference_sample_rate))
+                    wf.writeframes(np.clip(ref_float * 32767, -32768, 32767)
+                                   .astype(np.int16).tobytes())
+                with open(ref_fp_path, "wb") as ref_out:
+                    ref_out.write(wav_buffer.getvalue())
+                message_kwargs["reference"] = [ref_fp_path]
+                if verbose:
+                    print("[MOSS-TTS] Synthesizing text (with voice cloning)...")
+
+            message = processor.build_user_message(**message_kwargs)
+            batch = processor([message], mode="generation")
+            input_ids = batch["input_ids"]
+            attention_mask = batch["attention_mask"]
+            if hasattr(input_ids, "to"):
+                input_ids = input_ids.to(device)
+            if hasattr(attention_mask, "to"):
+                attention_mask = attention_mask.to(device)
+
+            import contextlib as _contextlib
+            no_grad = torch.no_grad() if torch is not None else _contextlib.nullcontext()
+            with no_grad:
+                outputs = model.generate(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    max_new_tokens=4096,
+                )
+
+            decoded = processor.decode(outputs)
+            if not decoded:
+                if verbose:
+                    print("[MOSS-TTS] decode() returned no messages")
+                return False
+            audio = decoded[0].audio_codes_list[0]
+        finally:
+            if ref_fp_path is not None:
+                import builtins
+                if os.path.exists(ref_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+                    os.remove(ref_fp_path)
+
+        sample_rate = int(getattr(
+            getattr(processor, "model_config", None), "sampling_rate", 24000))
+
+        # decode() returns a float tensor: 1-D samples, or 2-D
+        # (channels, samples) for stereo checkpoints.  Downmix to mono
+        # so downstream resampling/PCM conversion sees a 1-D signal.
+        if hasattr(audio, "detach"):
+            audio = audio.detach().cpu().numpy()
+        wav = np.asarray(audio, dtype=np.float32)
+        if wav.ndim == 2:
+            if wav.shape[0] <= 8:
+                wav = wav.mean(axis=0)
+            elif wav.shape[1] <= 8:
+                wav = wav.mean(axis=1)
+            else:
+                wav = wav.reshape(-1)
+        elif wav.ndim != 1:
+            wav = wav.reshape(-1)
+        if not wav.size:
+            if verbose:
+                print("[MOSS-TTS] Decoded audio is empty")
+            return False
+
+        sf.write(output_wav, wav, sample_rate)
+
+        if verbose:
+            print(f"[MOSS-TTS] ✓ Synthesis successful, saved to {output_wav}")
+        return True
+
+    except Exception as exc:
+        print(f"[MOSS-TTS][ERROR] TTS exception: {exc}")
+        return False
+
+
 def _map_to_coqui_language(output_lang):
     """
     Map an output language code to the code expected by coqui-tts / XTTS v2.
@@ -1369,12 +1661,14 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
     use_voxcpm = voice_backend == "voxcpm"
+    use_moss_tts = voice_backend == "moss-tts"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
     coqui_model = voice_model
     voxcpm_model = voice_model
+    moss_tts_model = voice_model
     lang_base = (output_lang or "en").split("-")[0].split("_")[0].lower()
     
     if not translated_text:
@@ -1596,6 +1890,61 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
+        # MOSS-TTS backend (OpenMOSS / OpenMOSS-Team/MOSS-TTS-v1.5)
+        if use_moss_tts:
+            if verbose:
+                print("[TTS] Using MOSS-TTS backend")
+
+            # Replace non-MOSS model names (e.g. default Piper voice) with
+            # the default MOSS-TTS v1.5 model
+            if not moss_tts_model or "/" not in moss_tts_model:
+                if verbose and moss_tts_model:
+                    print(f"[TTS] Replacing non-MOSS-TTS model '{moss_tts_model}' with default MOSS-TTS model")
+                moss_tts_model = _MOSS_TTS_DEFAULT_MODEL
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                moss_tts_success = moss_tts(
+                    translated_text,
+                    moss_tts_model,
+                    output_lang,
+                    tts_fp_path,
+                    verbose=verbose,
+                )
+                if moss_tts_success:
+                    if verbose:
+                        print(f"[TTS] MOSS-TTS result: SUCCESS (model={moss_tts_model})")
+                    audio_data, sr = sf.read(tts_fp_path)
+                    if not audio_data.size:
+                        if verbose:
+                            print("[TTS] MOSS-TTS result: no data")
+                        use_moss_tts = False
+                    else:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                            if not audio_data.size:
+                                if verbose:
+                                    print("[TTS] librosa resample result: no data")
+                                use_moss_tts = False
+                        if use_moss_tts and audio_data.size:
+                            tts_pcm = (np.clip(audio_data, -1.0, 1.0) * 32767).astype(np.int16)
+                            if verbose:
+                                print(f"[TTS] MOSS-TTS synthesis complete: {len(tts_pcm)} samples")
+                            return tts_pcm
+                else:
+                    if verbose:
+                        print("[TTS] MOSS-TTS TTS failed, falling back to gTTS")
+                    use_moss_tts = False
+            except Exception as moss_tts_exc:
+                if verbose:
+                    print(f"[TTS] MOSS-TTS synthesis failed: {moss_tts_exc}")
+                use_moss_tts = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+                    os.remove(tts_fp_path)
+
         # Custom TTS backend (Qwen3-TTS)
         if use_custom:
             if verbose:
@@ -1737,7 +2086,7 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
-        if not use_piper and not use_custom and not use_fish and not use_indextts and not use_coqui and not use_voxcpm:
+        if not use_piper and not use_custom and not use_fish and not use_indextts and not use_coqui and not use_voxcpm and not use_moss_tts:
             if not _ensure_gtts_available(verbose=verbose):
                 return None
             tts_lang = lang_base
@@ -1818,20 +2167,22 @@ def synthesize_tts_pcm_with_cloning(
     reference_text : str or None
         Transcript of reference audio (improves voice cloning quality for custom backend)
     voice_backend : str
-        TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``, ``"indextts"``, ``"coqui"``, or ``"voxcpm"`` (default: ``"gtts"``)
+        TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``, ``"indextts"``, ``"coqui"``, ``"voxcpm"``, or ``"moss-tts"`` (default: ``"gtts"``)
     voice_model : str or None
         Voice model name for TTS (used as the Piper voice when ``voice_backend`` is ``"piper"``,
         the Qwen3-TTS model when ``voice_backend`` is ``"custom"``, the fish-speech model
         when ``voice_backend`` is ``"fish"``, the IndexTTS model when ``voice_backend`` is ``"indextts"``,
-        the coqui-tts model when ``voice_backend`` is ``"coqui"``, or the VoxCPM 2 model
-        when ``voice_backend`` is ``"voxcpm"``)
+        the coqui-tts model when ``voice_backend`` is ``"coqui"``, the VoxCPM 2 model
+        when ``voice_backend`` is ``"voxcpm"``, or the MOSS-TTS model
+        when ``voice_backend`` is ``"moss-tts"``)
     voice_match : bool
         Auto-select Piper voice based on input voice features (for piper backend),
         use voice cloning with reference audio (for custom backend),
         perform zero-shot voice cloning (for fish backend),
         clone speaker voice from reference audio (for indextts backend),
         perform zero-shot voice cloning with coqui-tts (for coqui backend),
-        or perform zero-shot voice cloning with VoxCPM 2 (for voxcpm backend)
+        perform zero-shot voice cloning with VoxCPM 2 (for voxcpm backend),
+        or perform zero-shot voice cloning with MOSS-TTS (for moss-tts backend)
     verbose : bool
         Print debug information
     
@@ -1861,6 +2212,9 @@ def synthesize_tts_pcm_with_cloning(
 
     For voxcpm backend with voice_match, zero-shot voice cloning is performed
     using the reference audio as the prompt audio (VoxCPM 2).
+
+    For moss-tts backend with voice_match, zero-shot voice cloning is
+    performed using the reference audio as the reference (MOSS-TTS v1.5).
     """ 
   
     
@@ -1870,12 +2224,14 @@ def synthesize_tts_pcm_with_cloning(
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
     use_voxcpm = voice_backend == "voxcpm"
+    use_moss_tts = voice_backend == "moss-tts"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
     coqui_model = voice_model
     voxcpm_model = voice_model
+    moss_tts_model = voice_model
 
     if not translated_text:
         return None
@@ -2105,6 +2461,62 @@ def synthesize_tts_pcm_with_cloning(
                 if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
                     os.remove(tts_fp_path)
 
+        # MOSS-TTS backend with voice matching uses zero-shot voice cloning
+        if use_moss_tts and voice_match and reference_audio is not None:
+            if verbose:
+                print("==========================================")
+                print("MOSS-TTS VOICE CLONING (--voice-match)")
+                print("==========================================")
+                print(f"Using reference audio for zero-shot voice cloning with MOSS-TTS")
+
+            if not moss_tts_model or "/" not in moss_tts_model:
+                if verbose and moss_tts_model:
+                    print(f"[TTS] Replacing non-MOSS-TTS model '{moss_tts_model}' with default MOSS-TTS model")
+                moss_tts_model = _MOSS_TTS_DEFAULT_MODEL
+
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tts_fp:
+                tts_fp_path = tts_fp.name
+            try:
+                moss_tts_success = moss_tts(
+                    translated_text,
+                    moss_tts_model,
+                    output_lang,
+                    tts_fp_path,
+                    reference_audio=reference_audio,
+                    reference_sample_rate=reference_sample_rate,
+                    verbose=verbose,
+                )
+
+                if moss_tts_success:
+                    if verbose:
+                        print(f"[TTS] MOSS-TTS voice cloning result: SUCCESS")
+                    audio_data, sr = sf.read(tts_fp_path)
+                    if audio_data.size:
+                        if sr != rate:
+                            audio_data = librosa.resample(audio_data, orig_sr=sr, target_sr=rate)
+                        if audio_data.size:
+                            audio_data = np.clip(audio_data, -1.0, 1.0)
+                            tts_pcm = (audio_data * 32767).astype(np.int16)
+                            if verbose:
+                                print(f"[TTS] MOSS-TTS voice cloning complete: {len(tts_pcm)} samples")
+                                print("==========================================")
+                            return tts_pcm
+
+                if verbose:
+                    print(f"[TTS] MOSS-TTS voice cloning failed, falling back to standard synthesis")
+                    print("==========================================")
+                use_moss_tts = False
+
+            except Exception as moss_tts_exc:
+                if verbose:
+                    print(f"[TTS] MOSS-TTS voice cloning failed: {moss_tts_exc}")
+                    print("==========================================")
+                use_moss_tts = False
+            finally:
+                import builtins
+                if os.path.exists(tts_fp_path) and not getattr(builtins, "KEEP_TEMP", False):
+                    os.remove(tts_fp_path)
+
         # Custom backend with voice matching uses Base model for voice cloning
         if use_custom and voice_match and reference_audio is not None:
             if verbose:
@@ -2269,6 +2681,9 @@ def synthesize_tts_pcm_with_cloning(
         elif use_voxcpm:
             backend = "voxcpm"
             model = voxcpm_model if (voxcpm_model and "/" in voxcpm_model) else _VOXCPM_DEFAULT_MODEL
+        elif use_moss_tts:
+            backend = "moss-tts"
+            model = moss_tts_model if (moss_tts_model and "/" in moss_tts_model) else _MOSS_TTS_DEFAULT_MODEL
         elif use_fish:
             backend = "fish"
             model = fish_model if (fish_model and "/" in fish_model) else "fishaudio/openaudio-s1-mini"
