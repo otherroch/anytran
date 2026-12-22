@@ -57,6 +57,7 @@ def _get_default_config():
         "voice_model": "en_US-lessac-medium",
         "voice_lang": None,
         "voice_match": False,
+        "consistent_voice_clone": True,
         # Audio processing
         "window_seconds": 5.0,
         "overlap_seconds": 0.0,

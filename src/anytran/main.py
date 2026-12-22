@@ -171,6 +171,8 @@ Examples:
     voice_group.add_argument("--voice-lang", type=str, help="Override TTS language")
     voice_group.add_argument("--voice-match", action="store_true", help="Auto-select Piper voice based on input voice characteristics")
     voice_group.add_argument("--no-voice-match", action="store_false", dest="voice_match", default=False, help="Disable auto-selection of Piper voice (default)")
+    voice_group.add_argument("--consistent-voice-clone", action="store_true", dest="consistent_voice_clone", default=True, help="Reuse a single reference voice clip across all windows for --voice-backend voxcpm and --voice-backend moss-tts/moss when --voice-match is enabled (default).")
+    voice_group.add_argument("--no-consistent-voice-clone", action="store_false", dest="consistent_voice_clone", help="Disable cross-window clone-reference reuse for voxcpm/moss and use per-window reference audio instead.")
     
     # Audio processing
     parser.add_argument("--window-seconds", type=float, default=5.0, help="Window length in seconds (default: 5.0)")

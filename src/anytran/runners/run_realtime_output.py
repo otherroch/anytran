@@ -41,6 +41,7 @@ def run_realtime_output(
     scribe_text_file=None,
     slate_text_file=None,
     voice_match=False,
+    consistent_voice_clone=True,
     dedup=False,
     lang_prefix=False,
     normalize=True,
@@ -148,6 +149,7 @@ def run_realtime_output(
                         scribe_tts_segments=scribe_audio_segments,
                         slate_tts_segments=slate_audio_segments,
                         voice_match=voice_match,
+                        consistent_voice_clone=consistent_voice_clone,
                         lang_prefix=lang_prefix,
                     )
                     

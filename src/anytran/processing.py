@@ -12,6 +12,51 @@ from .gemma4_backend import translate_audio_gemma4_combined
 from .config import get_gemma4_config
 
 
+# Cache the first reference clip for supported zero-shot cloning backends so
+# speaker identity stays stable across chunked/windowed processing.
+_voice_clone_reference_cache = {}
+
+
+def _resolve_clone_reference_audio(
+    *,
+    voice_backend,
+    voice_model,
+    stream_id,
+    consistent_voice_clone,
+    reference_audio,
+    reference_sample_rate,
+    verbose=False,
+):
+    """Return a reference clip/sample-rate pair, optionally stabilized by cache."""
+    if reference_audio is None:
+        return None, reference_sample_rate
+    backend_key = "moss-tts" if voice_backend == "moss" else voice_backend
+    if not consistent_voice_clone or backend_key not in {"voxcpm", "moss-tts"}:
+        return reference_audio, reference_sample_rate
+
+    cache_key = (
+        stream_id if stream_id is not None else "default",
+        backend_key,
+        voice_model or "__default__",
+    )
+    cached = _voice_clone_reference_cache.get(cache_key)
+    if cached is not None:
+        if verbose:
+            print(f"[TTS] Reusing cached clone reference for {backend_key} (stream={cache_key[0]})")
+        return cached["audio"], cached["sample_rate"]
+
+    stable_reference = np.asarray(reference_audio).copy()
+    _voice_clone_reference_cache[cache_key] = {
+        "audio": stable_reference,
+        "sample_rate": int(reference_sample_rate),
+    }
+    if len(_voice_clone_reference_cache) > 256:
+        _voice_clone_reference_cache.pop(next(iter(_voice_clone_reference_cache)))
+    if verbose:
+        print(f"[TTS] Cached clone reference for {backend_key} (stream={cache_key[0]})")
+    return stable_reference, int(reference_sample_rate)
+
+
 def build_output_prefix(stream_id=None, detected_lang=None):
     lang_map = {
         "en": "English",
@@ -91,6 +136,7 @@ def process_audio_chunk(
     langswap_input_lang=None,
     langswap_output_lang=None,
     voice_match=False,
+    consistent_voice_clone=True,
     lang_prefix=False,
 ):
     """
@@ -186,6 +232,10 @@ def process_audio_chunk(
     voice_lang : str or None, optional
         Override for Stage 3 TTS language. If ``None``, uses ``text_translation_target``
         or falls back to ``output_lang``.
+    consistent_voice_clone : bool, optional
+        If ``True`` (default), `voxcpm` and `moss-tts`/`moss` reuse the first
+        voice-cloning reference clip across windows/chunks when ``voice_match``
+        is enabled, which stabilizes speaker identity over time.
 
     Returns
     -------
@@ -518,6 +568,18 @@ def process_audio_chunk(
     # TTS synthesis for both scribe (English) and slate (translated) audio
     scribe_tts_pcm = None
     slate_tts_pcm = None
+    stable_reference_audio = audio_segment if voice_match else None
+    stable_reference_sample_rate = rate
+    if voice_match:
+        stable_reference_audio, stable_reference_sample_rate = _resolve_clone_reference_audio(
+            voice_backend=voice_backend,
+            voice_model=voice_model,
+            stream_id=stream_id,
+            consistent_voice_clone=consistent_voice_clone,
+            reference_audio=audio_segment,
+            reference_sample_rate=rate,
+            verbose=verbose,
+        )
     
     if langswap_changed_target and not stage2_ran and scribe_tts_segments is None and slate_tts_segments is not None:
         if verbose:
@@ -531,8 +593,8 @@ def process_audio_chunk(
             english_text,
             rate,
             tts_lang,
-            reference_audio=audio_segment if voice_match else None,
-            reference_sample_rate=rate,
+            reference_audio=stable_reference_audio,
+            reference_sample_rate=stable_reference_sample_rate,
             reference_text=english_text if voice_match else None,
             voice_backend=voice_backend,
             voice_model=voice_model,
@@ -554,8 +616,8 @@ def process_audio_chunk(
             english_text,
             rate,
             "en",
-            reference_audio=audio_segment if voice_match else None,
-            reference_sample_rate=rate,
+            reference_audio=stable_reference_audio,
+            reference_sample_rate=stable_reference_sample_rate,
             reference_text=english_text if voice_match else None,
             voice_backend=voice_backend,
             voice_model=voice_model,
@@ -618,8 +680,8 @@ def process_audio_chunk(
             translated_text,
             rate,
             tts_lang,
-            reference_audio=audio_segment if voice_match else None,
-            reference_sample_rate=rate,
+            reference_audio=stable_reference_audio,
+            reference_sample_rate=stable_reference_sample_rate,
             reference_text=slate_ref_text,
             voice_backend=voice_backend,
             voice_model=voice_model,

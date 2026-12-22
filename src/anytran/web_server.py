@@ -56,6 +56,7 @@ def run_web_server(
     voice_backend=None,
     voice_model=None,
     voice_match=False,
+    consistent_voice_clone=True,
     capture_voice_path=None,
 ):
     """
@@ -568,6 +569,7 @@ def run_web_server(
                         voice_backend=voice_backend,
                         voice_model=voice_model,
                         voice_match=voice_match,
+                        consistent_voice_clone=consistent_voice_clone,
                         lang_prefix=lang_prefix,
                         timers=timers,
                         timing_stats=timing_stats,

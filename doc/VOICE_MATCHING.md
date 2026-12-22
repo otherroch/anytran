@@ -111,6 +111,10 @@ anytran --rtsp rtsp://camera-url \
 
 Install: `pip install "anytran[voxcpm]"`
 
+By default, anytran reuses one reference clip across chunk windows for VoxCPM
+to keep voice identity consistent. Use `--no-consistent-voice-clone` to revert
+to per-window reference audio.
+
 ### Voice cloning with MOSS-TTS (--voice-backend moss-tts --voice-match)
 
 When `--voice-match` is used with the `moss-tts` backend (or legacy alias
@@ -135,6 +139,10 @@ anytran --rtsp rtsp://camera-url \
 is passed as a language tag (e.g. `--output-lang fr` → `language="French"`).
 
 Install: `pip install "anytran[moss-tts]"` (Python ≥ 3.10, CUDA recommended)
+
+By default, anytran reuses one reference clip across chunk windows for MOSS-TTS
+to keep voice identity consistent. Use `--no-consistent-voice-clone` to revert
+to per-window reference audio.
 
 ## Combining with Other Features
 

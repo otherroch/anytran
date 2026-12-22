@@ -297,6 +297,10 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
   --voice-backend voxcpm --voice-match
 ```
 
+By default, VoxCPM reuses one reference clip across windows/chunks for stable
+voice identity. Use `--no-consistent-voice-clone` to use per-window reference
+audio instead.
+
 ### Specifying a model
 
 Use `--voice-model` to override the default model with any HuggingFace repo id:
@@ -353,6 +357,10 @@ stream to MOSS-TTS for zero-shot voice cloning:
 anytran --input sample.wav --output-lang fr --slate-voice output.wav \
   --voice-backend moss-tts --voice-match
 ```
+
+By default, MOSS-TTS reuses one reference clip across windows/chunks for
+stable voice identity. Use `--no-consistent-voice-clone` to use per-window
+reference audio instead.
 
 ### Specifying a model
 
