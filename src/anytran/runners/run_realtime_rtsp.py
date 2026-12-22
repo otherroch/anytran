@@ -2,7 +2,7 @@ from anytran.audio_io import load_audio_any, output_audio
 from anytran.chatlog import ChatLogger, extract_ip_from_rtsp_url
 from anytran.mqtt_client import init_mqtt, send_mqtt_text
 from anytran.normalizer import normalize_text
-from anytran.processing import build_output_prefix, process_audio_chunk
+from anytran.processing import build_output_prefix, clear_voice_clone_reference_cache, process_audio_chunk
 from anytran.stream_output import get_wasapi_loopback_device_info, stream_output_audio
 from anytran.stream_rtsp import stream_rtsp_audio
 from anytran.stream_youtube import (
@@ -106,6 +106,7 @@ def run_realtime_rtsp(
     scribe_audio_segments = [] if output_audio_path else None
     slate_audio_segments = [] if slate_audio_path else None
     capture_voice_segments = [] if capture_voice_path else None
+    voice_clone_session_id = object()
 
     # Deduplication tracking for dual text output
     last_scribe_output = None
@@ -162,6 +163,7 @@ def run_realtime_rtsp(
                         slate_tts_segments=slate_audio_segments,
                         voice_match=voice_match,
                         consistent_voice_clone=consistent_voice_clone,
+                        voice_clone_session_id=voice_clone_session_id,
                         lang_prefix=lang_prefix,
                     )
                     # Deduplication: Write outputs only if not in recent window (if dedup enabled)
@@ -209,6 +211,7 @@ def run_realtime_rtsp(
         stop_flag.set()
         time.sleep(0.5)
     finally:
+        clear_voice_clone_reference_cache(voice_clone_session_id)
         if chat_logger:
             chat_logger.close()
         if scribe_file:

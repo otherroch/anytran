@@ -22,6 +22,7 @@ def _resolve_clone_reference_audio(
     voice_backend,
     voice_model,
     stream_id,
+    voice_clone_session_id,
     consistent_voice_clone,
     reference_audio,
     reference_sample_rate,
@@ -35,6 +36,7 @@ def _resolve_clone_reference_audio(
         return reference_audio, reference_sample_rate
 
     cache_key = (
+        voice_clone_session_id,
         stream_id if stream_id is not None else "default",
         backend_key,
         voice_model or "__default__",
@@ -42,7 +44,7 @@ def _resolve_clone_reference_audio(
     cached = _voice_clone_reference_cache.get(cache_key)
     if cached is not None:
         if verbose:
-            print(f"[TTS] Reusing cached clone reference for {backend_key} (stream={cache_key[0]})")
+            print(f"[TTS] Reusing cached clone reference for {backend_key} (stream={cache_key[1]})")
         return cached["audio"], cached["sample_rate"]
 
     stable_reference = np.asarray(reference_audio).copy()
@@ -53,8 +55,15 @@ def _resolve_clone_reference_audio(
     if len(_voice_clone_reference_cache) > 256:
         _voice_clone_reference_cache.pop(next(iter(_voice_clone_reference_cache)))
     if verbose:
-        print(f"[TTS] Cached clone reference for {backend_key} (stream={cache_key[0]})")
+        print(f"[TTS] Cached clone reference for {backend_key} (stream={cache_key[1]})")
     return stable_reference, int(reference_sample_rate)
+
+
+def clear_voice_clone_reference_cache(voice_clone_session_id):
+    """Clear cloned reference audio associated with a completed processing session."""
+    for cache_key in list(_voice_clone_reference_cache):
+        if cache_key[0] == voice_clone_session_id:
+            del _voice_clone_reference_cache[cache_key]
 
 
 def build_output_prefix(stream_id=None, detected_lang=None):
@@ -137,6 +146,7 @@ def process_audio_chunk(
     langswap_output_lang=None,
     voice_match=False,
     consistent_voice_clone=True,
+    voice_clone_session_id=None,
     lang_prefix=False,
 ):
     """
@@ -236,6 +246,9 @@ def process_audio_chunk(
         If ``True`` (default), `voxcpm` and `moss-tts`/`moss` reuse the first
         voice-cloning reference clip across windows/chunks when ``voice_match``
         is enabled, which stabilizes speaker identity over time.
+    voice_clone_session_id : hashable or None, optional
+        Unique identifier for the current processing session. The cache must be
+        cleared with this identifier when the session ends.
 
     Returns
     -------
@@ -575,6 +588,7 @@ def process_audio_chunk(
             voice_backend=voice_backend,
             voice_model=voice_model,
             stream_id=stream_id,
+            voice_clone_session_id=voice_clone_session_id,
             consistent_voice_clone=consistent_voice_clone,
             reference_audio=audio_segment,
             reference_sample_rate=rate,

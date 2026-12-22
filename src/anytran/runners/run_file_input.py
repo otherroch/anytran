@@ -1,5 +1,5 @@
 from anytran.audio_io import load_audio_any, output_audio
-from anytran.processing import build_output_prefix, process_audio_chunk
+from anytran.processing import build_output_prefix, clear_voice_clone_reference_cache, process_audio_chunk
 from anytran.text_translator import translate_text, get_translategemma_model, get_metanllb_model
 from anytran.mqtt_client import init_mqtt, send_mqtt_text
 from anytran.normalizer import normalize_text, split_into_sentences
@@ -457,6 +457,7 @@ def run_file_input(
 
     audio_segments = [] if output_audio_path else None
     slate_audio_segments = [] if slate_audio_path else None
+    voice_clone_session_id = object()
     if timings:
         ta0 = time.perf_counter()
     chunk, overlap = compute_window_params(window_seconds, overlap_seconds, rate)
@@ -495,6 +496,7 @@ def run_file_input(
                 slate_tts_segments=slate_audio_segments,
                 voice_match=voice_match,
                 consistent_voice_clone=consistent_voice_clone,
+                voice_clone_session_id=voice_clone_session_id,
                 lang_prefix=lang_prefix,
             )
 
@@ -519,6 +521,7 @@ def run_file_input(
                         slate_file.flush()
                     last_slate_output = slate_output
     finally:
+        clear_voice_clone_reference_cache(voice_clone_session_id)
         # output_text_file removed
         if scribe_file:
             scribe_file.close()

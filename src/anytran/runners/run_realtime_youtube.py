@@ -1,5 +1,5 @@
 from anytran.stream_youtube import extract_youtube_video_id, validate_youtube_video, parse_iso8601_duration, get_youtube_audio_stream_url, stream_youtube_audio
-from anytran.processing import process_audio_chunk
+from anytran.processing import clear_voice_clone_reference_cache, process_audio_chunk
 from anytran.mqtt_client import init_mqtt
 from anytran.normalizer import normalize_text
 from anytran.timing import TimingsAggregator
@@ -159,6 +159,7 @@ def run_realtime_youtube(
     idle_seconds = 0
     max_idle_seconds = 60
     stream_ended = False
+    voice_clone_session_id = object()
 
     try:
         # Drain audio after stop is requested until the queue is empty (handled via Empty), or until idle timeout after the stream ends.
@@ -202,6 +203,7 @@ def run_realtime_youtube(
                         slate_tts_segments=slate_audio_segments,
                         voice_match=voice_match,
                         consistent_voice_clone=consistent_voice_clone,
+                        voice_clone_session_id=voice_clone_session_id,
                         lang_prefix=lang_prefix,
                     )
                     
@@ -295,6 +297,7 @@ def run_realtime_youtube(
                     slate_tts_segments=slate_audio_segments,
                     voice_match=voice_match,
                     consistent_voice_clone=consistent_voice_clone,
+                    voice_clone_session_id=voice_clone_session_id,
                     lang_prefix=lang_prefix,
                 )
                 
@@ -332,6 +335,7 @@ def run_realtime_youtube(
             except Exception as exc:
                 if verbose:
                     print(f"Final buffer processing failed: {exc}")
+        clear_voice_clone_reference_cache(voice_clone_session_id)
         if scribe_file:
             scribe_file.close()
             print(f"Stage 1 (English) text file saved: {scribe_text_file}", flush=True)

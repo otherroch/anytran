@@ -8,7 +8,7 @@ import numpy as np
 
 from .config import get_whisper_backend
 from .mqtt_client import init_mqtt
-from .processing import process_audio_chunk
+from .processing import clear_voice_clone_reference_cache, process_audio_chunk
 from .timing import TimingsAggregator
 from .utils import normalize_lang_code, compute_window_params
 from .audio_io import output_audio
@@ -477,6 +477,7 @@ def run_web_server(
     async def websocket_endpoint(websocket: WebSocket):
         nonlocal timers
         await websocket.accept()
+        voice_clone_session_id = object()
         text_file = None
         buffer = np.array([], dtype=np.float32)
         rate = 16000
@@ -570,6 +571,7 @@ def run_web_server(
                         voice_model=voice_model,
                         voice_match=voice_match,
                         consistent_voice_clone=consistent_voice_clone,
+                        voice_clone_session_id=voice_clone_session_id,
                         lang_prefix=lang_prefix,
                         timers=timers,
                         timing_stats=timing_stats,
@@ -666,6 +668,7 @@ def run_web_server(
             except Exception:
                 pass
         finally:
+            clear_voice_clone_reference_cache(voice_clone_session_id)
             # text_file removed
             if capture_voice_segments is not None and len(capture_voice_segments) > 0 and session_capture_path:
                 all_audio = np.concatenate(capture_voice_segments)

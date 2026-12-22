@@ -298,6 +298,41 @@ class TestPipelineStages(unittest.TestCase):
         np.testing.assert_allclose(captured_refs[0], audio_1)
         np.testing.assert_allclose(captured_refs[1], audio_1)
 
+    def test_consistent_voice_clone_cache_is_isolated_and_cleared_per_session(self):
+        import anytran.processing as processing_module
+
+        processing_module._voice_clone_reference_cache = {}
+        audio_1 = np.ones(16000, dtype=np.float32) * 0.1
+        audio_2 = np.ones(16000, dtype=np.float32) * 0.2
+        session_1 = object()
+        session_2 = object()
+
+        reference_1, _ = processing_module._resolve_clone_reference_audio(
+            voice_backend="voxcpm",
+            voice_model=None,
+            stream_id="web",
+            voice_clone_session_id=session_1,
+            consistent_voice_clone=True,
+            reference_audio=audio_1,
+            reference_sample_rate=16000,
+        )
+        reference_2, _ = processing_module._resolve_clone_reference_audio(
+            voice_backend="voxcpm",
+            voice_model=None,
+            stream_id="web",
+            voice_clone_session_id=session_2,
+            consistent_voice_clone=True,
+            reference_audio=audio_2,
+            reference_sample_rate=16000,
+        )
+
+        np.testing.assert_allclose(reference_1, audio_1)
+        np.testing.assert_allclose(reference_2, audio_2)
+        processing_module.clear_voice_clone_reference_cache(session_1)
+        self.assertEqual(len(processing_module._voice_clone_reference_cache), 1)
+        processing_module.clear_voice_clone_reference_cache(session_2)
+        self.assertEqual(processing_module._voice_clone_reference_cache, {})
+
     @patch("anytran.processing.translate_audio")
     @patch("anytran.processing.synthesize_tts_pcm_with_cloning")
     def test_consistent_voice_clone_reuses_first_reference_for_moss(self, mock_tts, mock_translate_audio):
