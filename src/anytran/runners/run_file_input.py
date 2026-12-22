@@ -112,6 +112,11 @@ def run_file_input(
             return
 
         stage1_text = text
+        # english_text holds the English pivot text used downstream.  When the
+        # input is already English (or no Stage 1 translation is requested), the
+        # translation block below is skipped entirely, so initialize it to the
+        # original text to avoid an UnboundLocalError on access.
+        english_text = text
         direct_translation_done = False
 
 

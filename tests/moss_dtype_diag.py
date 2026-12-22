@@ -13,7 +13,7 @@ def log(msg):
     print(msg, flush=True)
 
 
-faulthandler.dump_traceback_later(120, exit=True)
+faulthandler.dump_traceback_later(900, exit=True)
 
 log(f"HF_HOME={os.environ.get('HF_HOME')}")
 log(f"HF_HUB_OFFLINE={os.environ.get('HF_HUB_OFFLINE')}")

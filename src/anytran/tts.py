@@ -2,6 +2,20 @@ import json
 import os
 import sys
 import subprocess
+
+# ── Console encoding hardening ──────────────────────────────────────────────
+# Decorative Unicode (e.g. "✓") in progress messages raises UnicodeEncodeError
+# on cp1252 consoles (the Windows default code page).  Inside synthesis paths
+# that exception is caught by the backend dispatch and triggers a silent
+# fallback (e.g. MOSS -> gTTS).  Force errors="replace" on stdout/stderr so
+# log messages can never crash synthesis or mask a backend failure.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except Exception:
+        pass
+del _stream
+
 try:
     from piper.voice import PiperVoice
     PIPER_PYTHON_AVAILABLE = True
