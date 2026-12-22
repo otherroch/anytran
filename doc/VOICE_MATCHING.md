@@ -8,7 +8,7 @@ The voice matching feature allows the output voice (slate-voice) to match the in
 
 1. **`--voice-match`**: Automatically selects the best matching Piper TTS voice based on the input speaker's characteristics (pitch, gender, etc.)
 
-For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`, `voxcpm`, `moss-tts`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
+For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`, `voxcpm`, `moss-tts`/`moss`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
 
 ## Installation
 
@@ -113,7 +113,8 @@ Install: `pip install "anytran[voxcpm]"`
 
 ### Voice cloning with MOSS-TTS (--voice-backend moss-tts --voice-match)
 
-When `--voice-match` is used with the `moss-tts` backend, anytran supplies a reference audio
+When `--voice-match` is used with the `moss-tts` backend (or legacy alias
+`moss`), anytran supplies a reference audio
 clip from the input stream to MOSS-TTS v1.5 for zero-shot voice cloning:
 
 ```bash
