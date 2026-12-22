@@ -2,6 +2,17 @@ import json
 import os
 import sys
 import subprocess
+
+# Decorative Unicode progress markers (e.g. "✓", "⚠") can raise
+# UnicodeEncodeError on cp1252 consoles. Keep synthesis paths robust by
+# replacing unencodable console characters instead of raising.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except Exception:
+        pass
+del _stream
+
 try:
     from piper.voice import PiperVoice
     PIPER_PYTHON_AVAILABLE = True
@@ -1183,11 +1194,20 @@ def _load_moss_tts_engine(model_name, verbose=False):
             except Exception:
                 pass
 
+        dtype_kwarg = "dtype"
+        try:
+            import transformers as _transformers
+            major = int(str(getattr(_transformers, "__version__", "0")).split(".")[0])
+            if major < 5:
+                dtype_kwarg = "torch_dtype"
+        except Exception:
+            pass
+
         model = _MossAutoModel.from_pretrained(
             model_name,
             trust_remote_code=True,
             attn_implementation=attn_implementation,
-            dtype=dtype,
+            **{dtype_kwarg: dtype},
         ).to(device)
         model.eval()
 
@@ -1661,7 +1681,7 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
     use_voxcpm = voice_backend == "voxcpm"
-    use_moss_tts = voice_backend == "moss-tts"
+    use_moss_tts = voice_backend in {"moss-tts", "moss"}
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
@@ -2167,14 +2187,16 @@ def synthesize_tts_pcm_with_cloning(
     reference_text : str or None
         Transcript of reference audio (improves voice cloning quality for custom backend)
     voice_backend : str
-        TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``, ``"indextts"``, ``"coqui"``, ``"voxcpm"``, or ``"moss-tts"`` (default: ``"gtts"``)
+        TTS backend to use: ``"piper"``, ``"gtts"``, ``"custom"``, ``"fish"``,
+        ``"indextts"``, ``"coqui"``, ``"voxcpm"``, ``"moss-tts"``, or
+        ``"moss"`` (legacy alias for ``"moss-tts"``) (default: ``"gtts"``)
     voice_model : str or None
         Voice model name for TTS (used as the Piper voice when ``voice_backend`` is ``"piper"``,
         the Qwen3-TTS model when ``voice_backend`` is ``"custom"``, the fish-speech model
         when ``voice_backend`` is ``"fish"``, the IndexTTS model when ``voice_backend`` is ``"indextts"``,
         the coqui-tts model when ``voice_backend`` is ``"coqui"``, the VoxCPM 2 model
         when ``voice_backend`` is ``"voxcpm"``, or the MOSS-TTS model
-        when ``voice_backend`` is ``"moss-tts"``)
+        when ``voice_backend`` is ``"moss-tts"``/``"moss"``)
     voice_match : bool
         Auto-select Piper voice based on input voice features (for piper backend),
         use voice cloning with reference audio (for custom backend),
@@ -2182,7 +2204,7 @@ def synthesize_tts_pcm_with_cloning(
         clone speaker voice from reference audio (for indextts backend),
         perform zero-shot voice cloning with coqui-tts (for coqui backend),
         perform zero-shot voice cloning with VoxCPM 2 (for voxcpm backend),
-        or perform zero-shot voice cloning with MOSS-TTS (for moss-tts backend)
+        or perform zero-shot voice cloning with MOSS-TTS (for moss-tts/moss backend)
     verbose : bool
         Print debug information
     
@@ -2213,7 +2235,7 @@ def synthesize_tts_pcm_with_cloning(
     For voxcpm backend with voice_match, zero-shot voice cloning is performed
     using the reference audio as the prompt audio (VoxCPM 2).
 
-    For moss-tts backend with voice_match, zero-shot voice cloning is
+    For moss-tts/moss backend with voice_match, zero-shot voice cloning is
     performed using the reference audio as the reference (MOSS-TTS v1.5).
     """ 
   
@@ -2224,7 +2246,7 @@ def synthesize_tts_pcm_with_cloning(
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
     use_voxcpm = voice_backend == "voxcpm"
-    use_moss_tts = voice_backend == "moss-tts"
+    use_moss_tts = voice_backend in {"moss-tts", "moss"}
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model

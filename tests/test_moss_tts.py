@@ -313,6 +313,28 @@ def test_synthesize_tts_pcm_with_moss_tts_backend(monkeypatch):
     assert len(result) == 16000  # 24kHz output resampled to 16kHz
 
 
+def test_synthesize_tts_pcm_with_moss_alias_backend(monkeypatch):
+    """Legacy backend alias 'moss' maps to the MOSS-TTS synthesis path."""
+    calls = []
+    monkeypatch.setattr(tts, "MOSS_TTS_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_moss_tts_model_cache", {})
+    monkeypatch.setattr(tts, "moss_tts", _fake_moss_tts_factory(calls))
+
+    result = tts.synthesize_tts_pcm(
+        "Hello world",
+        rate=16000,
+        output_lang="en",
+        voice_backend="moss",
+        voice_model="OpenMOSS-Team/MOSS-TTS-v1.5",
+        verbose=False,
+    )
+
+    assert result is not None
+    assert isinstance(result, np.ndarray)
+    assert result.dtype == np.int16
+    assert len(calls) == 1
+
+
 def test_synthesize_tts_pcm_moss_tts_replaces_non_moss_model(monkeypatch):
     """synthesize_tts_pcm replaces non-MOSS model names with the default."""
     calls = []
@@ -353,6 +375,34 @@ def test_synthesize_tts_pcm_with_cloning_moss_tts_voice_match(monkeypatch):
         reference_sample_rate=16000,
         reference_text="This is the reference",
         voice_backend="moss-tts",
+        voice_model="OpenMOSS-Team/MOSS-TTS-v1.5",
+        voice_match=True,
+        verbose=False,
+    )
+
+    assert result is not None
+    assert isinstance(result, np.ndarray)
+    assert result.dtype == np.int16
+    assert len(calls) == 1
+    assert calls[0]["reference_audio"] is ref_audio
+
+
+def test_synthesize_tts_pcm_with_cloning_moss_alias_voice_match(monkeypatch):
+    """Legacy backend alias 'moss' supports voice cloning via moss_tts."""
+    calls = []
+    monkeypatch.setattr(tts, "MOSS_TTS_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_moss_tts_model_cache", {})
+    monkeypatch.setattr(tts, "moss_tts", _fake_moss_tts_factory(calls))
+
+    ref_audio = (np.random.randn(16000) * 32767).astype(np.int16)
+    result = tts.synthesize_tts_pcm_with_cloning(
+        "Hello world",
+        rate=16000,
+        output_lang="en",
+        reference_audio=ref_audio,
+        reference_sample_rate=16000,
+        reference_text="This is the reference",
+        voice_backend="moss",
         voice_model="OpenMOSS-Team/MOSS-TTS-v1.5",
         voice_match=True,
         verbose=False,

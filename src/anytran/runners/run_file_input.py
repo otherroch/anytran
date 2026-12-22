@@ -112,6 +112,7 @@ def run_file_input(
             return
 
         stage1_text = text
+        english_text = text
         direct_translation_done = False
 
 

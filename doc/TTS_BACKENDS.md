@@ -3,7 +3,8 @@
 This document describes all available TTS backends for voice synthesis in anytran.
 
 Voice output is produced in **Stage 3** when `--scribe-voice` or `--slate-voice` is specified.  
-The backend is selected with `--voice-backend`.
+The backend is selected with `--voice-backend` (`moss` is accepted as a
+legacy alias for `moss-tts`).
 
 ---
 
@@ -307,7 +308,7 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
-## `moss-tts` — MOSS-TTS v1.5 (OpenMOSS)
+## `moss-tts` — MOSS-TTS v1.5 (OpenMOSS, alias: `moss`)
 
 Local neural TTS based on [MOSS-TTS v1.5](https://huggingface.co/OpenMOSS-Team/MOSS-TTS-v1.5)
 by OpenMOSS. An 8B-parameter `MossTTSDelay` model supporting 31 languages
