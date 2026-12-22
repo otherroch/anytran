@@ -129,7 +129,7 @@ These options save or output the English transcription from Stage 1.
 - **When it runs**: Only if voice output is requested
 - **TTS engine**:
   - Default: auto (Piper if available, otherwise gTTS)
-  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, voxcpm)
+  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, voxcpm, moss)
 
 ---
 
@@ -158,7 +158,7 @@ These options save or output the translated text (or re-output if `output-lang` 
   - If `output-lang` = `en`: Reads English text aloud
 - **TTS engine**:
   - Default: auto (Piper if available, otherwise gTTS)
-  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, voxcpm)
+  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, voxcpm, moss)
   - Default: `output-lang` (or `en` if output-lang is `en`)
   - Can be overridden with `--voice-lang`
 - **Interactions**:
@@ -357,7 +357,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
 
 ### `--voice-backend <backend>`
 - **Type**: Choice
-- **Choices**: `auto`, `gtts`, `piper`, `custom`, `fish`, `indextts`, `coqui`, `voxcpm`
+- **Choices**: `auto`, `gtts`, `piper`, `custom`, `fish`, `indextts`, `coqui`, `voxcpm`, `moss`
 - **Default**: `auto`
 - **Purpose**: Select the TTS engine for voice synthesis
 - **Options**:
@@ -369,6 +369,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - `indextts`: IndexTTS local neural TTS (supports voice cloning via speaker prompt)
   - `coqui`: coqui-tts XTTS v2 local neural TTS (Python 3.12-compatible, 17 languages, supports zero-shot voice cloning)
   - `voxcpm`: VoxCPM 2 local neural TTS (OpenBMB, 2B parameters, 30 languages, supports zero-shot voice cloning)
+  - `moss`: MOSS-TTS local neural TTS (OpenMOSS, hierarchical autoregressive TTS with a Qwen3-initialized backbone, ~40 languages, supports zero-shot voice cloning)
 - **Benefits of `piper`**:
   - Faster (no network calls)
   - Private (no data sent to external services)
@@ -396,6 +397,12 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - 30-language support; language inferred automatically from input text
   - Zero-shot voice cloning with `--voice-match`
   - Native 48 kHz output, resampled to `--rate` automatically
+- **Benefits of `moss`**:
+  - Hierarchical autoregressive neural TTS with a Qwen3-initialized backbone
+  - ~40-language support; language inferred automatically from input text
+  - Zero-shot voice cloning with `--voice-match`
+  - Native 48 kHz stereo output (v1.5), resampled to `--rate` automatically
+  - Model repo hosts its own remote code (loaded via `transformers` with `trust_remote_code=True`) — no extra package needed
 - **Requirements**:
   - `piper`: `pip install -e .[piper]`
   - `custom`: `pip install -e .[custom]`
@@ -403,12 +410,13 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - `indextts`: `GIT_LFS_SKIP_SMUDGE=1 pip install git+https://github.com/index-tts/index-tts.git && pip install 'anytran[index-tts]'`
   - `coqui`: `pip install 'anytran[coqui]'`
   - `voxcpm`: `pip install "anytran[voxcpm]"`
+  - `moss`: `pip install "anytran[moss]"`
 - **Fallback**: `auto` falls back to gTTS if Piper is not found; `piper` also falls back to gTTS if not installed
 - **Interactions**:
   - Works with `--scribe-voice` and `--slate-voice`
-  - `--voice-model`: Selects the model when using `piper`, `custom`, `fish`, `indextts`, `coqui`, or `voxcpm`
+  - `--voice-model`: Selects the model when using `piper`, `custom`, `fish`, `indextts`, `coqui`, `voxcpm`, or `moss`
   - `--voice-lang`: May override voice language
-  - `--voice-match`: Can supply reference audio for voice cloning with `custom` (Base model), `fish`, `indextts`, `coqui`, and `voxcpm` backends; auto-selects voice for `piper`
+  - `--voice-match`: Can supply reference audio for voice cloning with `custom` (Base model), `fish`, `indextts`, `coqui`, `voxcpm`, and `moss` backends; auto-selects voice for `piper`
   - See [TTS_BACKENDS.md](TTS_BACKENDS.md) for detailed per-backend guidance
 
 ### `--voice-model <voice-model>`
@@ -433,6 +441,8 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
     - `tts_models/multilingual/multi-dataset/xtts_v2` (default — XTTS v2, 17 languages)
   - `voxcpm`: VoxCPM 2 HuggingFace model repo
     - `openbmb/VoxCPM2` (default — 2B parameters, 30 languages, zero-shot voice cloning)
+  - `moss`: MOSS-TTS HuggingFace model repo
+    - `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` (default — ~40 languages, zero-shot voice cloning, 48 kHz stereo output)
 - **Finding Piper voices**: Check Piper documentation or available voice list
 - **Interactions**:
   - Ignored when `--voice-backend gtts` is selected
@@ -440,6 +450,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - For `custom`, `fish`, `indextts`: specifies the HuggingFace model repo
   - For `coqui`: specifies the coqui-tts model identifier (must start with `tts_models/`)
   - For `voxcpm`: specifies the HuggingFace model repo (e.g. `openbmb/VoxCPM2`)
+  - For `moss`: specifies the HuggingFace model repo (e.g. `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5`)
   - `--voice-lang`: Does not override voice, but should match voice language for Piper
 
 ### `--voice-lang <code>`
@@ -458,18 +469,18 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
 ### `--voice-match`
 - **Type**: Boolean flag
 - **Default**: Disabled
-- **Purpose**: Automatically select the closest matching Piper TTS voice based on input speaker characteristics; also supplies a speaker prompt for `indextts`, `coqui`, and `voxcpm` voice cloning
+- **Purpose**: Automatically select the closest matching Piper TTS voice based on input speaker characteristics; also supplies a speaker prompt for `indextts`, `coqui`, `voxcpm`, and `moss` voice cloning
 - **How it works**:
   1. Extracts pitch and spectral features from input audio
   2. Estimates gender (Male: <140Hz, Female: >180Hz)
   3. Selects the closest matching Piper voice for the target language (when using `piper`)
-  4. Supplies a speaker reference audio prompt (when using `indextts`, `coqui`, or `voxcpm`)
+  4. Supplies a speaker reference audio prompt (when using `indextts`, `coqui`, `voxcpm`, or `moss`)
   5. Falls back to default voice if no suitable match found
 - **Requirements**: `pip install -e .[piper]`; Piper TTS must be installed (when using `piper` backend)
 - **Interactions**:
   - Works with `--slate-voice` and Piper TTS
   - Pairs well with `--voice-backend piper`
-  - Provides reference audio for voice cloning with `--voice-backend custom` (Base model), `--voice-backend fish`, `--voice-backend indextts`, `--voice-backend coqui`, and `--voice-backend voxcpm`
+  - Provides reference audio for voice cloning with `--voice-backend custom` (Base model), `--voice-backend fish`, `--voice-backend indextts`, `--voice-backend coqui`, `--voice-backend voxcpm`, and `--voice-backend moss`
   - See [VOICE_MATCHING.md](VOICE_MATCHING.md) for details
 
 ---

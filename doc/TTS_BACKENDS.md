@@ -19,6 +19,7 @@ The backend is selected with `--voice-backend`.
 | `indextts` | Local neural (IndexTTS)    | ✓ | ✓          | see [IndexTTS install](#indextts-indexteamindextts-2) |
 | `coqui`    | Local neural (coqui-tts XTTS v2) | ✓ | ✓     | `pip install -e .[coqui]`        |
 | `voxcpm`   | Local neural (VoxCPM 2)           | ✓ | ✓     | `pip install "anytran[voxcpm]"`  |
+| `moss`     | Local neural (MOSS-TTS)           | ✓ | ✓     | `pip install "anytran[moss]"`    |
 
 ---
 
@@ -306,23 +307,72 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
+## `moss` — MOSS-TTS (OpenMOSS)
+
+Local neural TTS based on [MOSS-TTS-Local-Transformer](https://huggingface.co/OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5) by OpenMOSS.  
+A hierarchical autoregressive TTS model whose backbone is initialised from a Qwen3 checkpoint, supporting ~40 languages with zero-shot voice cloning.
+
+- **Install**: `pip install "anytran[moss]"`
+- **Offline**: Yes (after initial model download from HuggingFace)
+- **Model loading**: The model repo hosts its own remote code (config/modeling/processing modules), loaded via HuggingFace `transformers` with `trust_remote_code=True` — no separate package install is required; only torch / torchaudio / transformers are needed
+- **Output sample rate**: 48 kHz stereo (v1.5) / 24 kHz mono (v1); resampled to the configured `--rate` automatically
+- **GPU recommended**: Yes
+
+### Models
+
+| Model | Description |
+|-------|-------------|
+| `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` | Default. ~40 languages, zero-shot voice cloning, 48 kHz stereo output. |
+
+Language is inferred automatically from the input text — no language flag is required.
+
+### Basic usage
+
+```bash
+# Synthesize without voice cloning
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend moss
+```
+
+### Voice cloning with --voice-match
+
+When `--voice-match` is enabled, anytran passes a reference audio clip from the input
+stream to MOSS-TTS for zero-shot voice cloning:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend moss --voice-match
+```
+
+### Specifying a model
+
+Use `--voice-model` to override the default model with any HuggingFace repo id
+(e.g. an older MOSS-TTS revision with 24 kHz mono output):
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend moss --voice-model OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5
+```
+
+---
+
 ## Comparing backends
 
-| Feature | gtts | piper | custom | fish | indextts | coqui | voxcpm |
-|---------|------|-------|--------|------|----------|-------|--------|
-| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ | ✓ |
-| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended | recommended |
-| Language breadth | wide | wide | wide | wide | wide | 17 languages | 30 languages |
-| Naturalness | medium | good | excellent | excellent | excellent | excellent | excellent |
-| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow | slow |
-| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (needs <3.13) |
+| Feature | gtts | piper | custom | fish | indextts | coqui | voxcpm | moss |
+|---------|------|-------|--------|------|----------|-------|--------|------|
+| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended | recommended | recommended |
+| Language breadth | wide | wide | wide | wide | wide | 17 languages | 30 languages | ~40 languages |
+| Naturalness | medium | good | excellent | excellent | excellent | excellent | excellent | excellent |
+| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow | slow | slow |
+| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (needs <3.13) | ✓ |
 
 ---
 
 ## See also
 
-- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, coqui, and VoxCPM
+- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, coqui, VoxCPM, and MOSS-TTS
 - [Command Line Options Reference](OPTIONS.md) — full reference for `--voice-backend`, `--voice-model`, `--voice-lang`, and `--voice-match`
 - [Installation](INSTALLATION.md) — GPU support and per-feature install commands
 

@@ -1,4 +1,5 @@
 """Tests for --config and --genconfig CLI options."""
+import contextlib
 import io
 import json
 import os
@@ -22,16 +23,24 @@ for _mod in _EXT_STUBS:
     if _mod not in sys.modules:
         sys.modules[_mod] = types.ModuleType(_mod)
 
+# conftest.py pre-imports anytran.whisper_backend -> faster_whisper, which
+# pulls in the real torch, so "torch" is usually already in sys.modules by the
+# time this module is imported. Only create and patch a stub when the real
+# torch is absent; patching the real module here would clobber
+# torch.no_grad / torch.inference_mode / torch.cuda.is_available for every
+# later test module (e.g. test_moss_tts_tts.py, whose code under test uses
+# `with torch.no_grad():`).
 if "torch" not in sys.modules:
-    sys.modules["torch"] = types.ModuleType("torch")
+    _torch_stub = types.ModuleType("torch")
+    # Real no-op context managers so `with torch.no_grad():` works on the stub.
+    _torch_stub.no_grad = contextlib.nullcontext
+    _torch_stub.inference_mode = contextlib.nullcontext
+    sys.modules["torch"] = _torch_stub
 if "torch.cuda" not in sys.modules:
-    sys.modules["torch.cuda"] = types.ModuleType("torch.cuda")
-_torch = sys.modules["torch"]
-_torch_cuda = sys.modules["torch.cuda"]
-_torch_cuda.is_available = lambda: False
-_torch.cuda = _torch_cuda
-_torch.no_grad = lambda: None
-_torch.inference_mode = lambda: None
+    _torch_cuda_stub = types.ModuleType("torch.cuda")
+    _torch_cuda_stub.is_available = lambda: False
+    sys.modules["torch.cuda"] = _torch_cuda_stub
+    sys.modules["torch"].cuda = sys.modules["torch.cuda"]
 
 if "transformers" not in sys.modules:
     sys.modules["transformers"] = types.ModuleType("transformers")
@@ -811,7 +820,7 @@ class TestVoiceBackendCLI(unittest.TestCase):
 
     def test_all_backend_choices_accepted(self):
         """Every documented --voice-backend choice must parse without error."""
-        for backend in ("auto", "gtts", "piper", "custom", "fish", "indextts", "coqui"):
+        for backend in ("auto", "gtts", "piper", "custom", "fish", "indextts", "coqui", "voxcpm", "moss"):
             data = self._parse_genconfig(["anytran", "--voice-backend", backend])
             self.assertEqual(data["voice_backend"], backend,
                              f"Expected voice_backend={backend!r}")
