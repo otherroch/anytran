@@ -1119,7 +1119,10 @@ def moss_tts_tts(text, voice_model, output_lang, output_wav, reference_audio=Non
         import torch
         import builtins
         
-        model_name = voice_model if voice_model else _MOSS_DEFAULT_MODEL
+        if not voice_model or "/" not in voice_model:
+            model_name = _MOSS_DEFAULT_MODEL
+        else:
+            model_name = voice_model
         
         # Load / reuse cached model and processor
         if model_name in _moss_model_cache:
@@ -1504,8 +1507,6 @@ def synthesize_tts_pcm(translated_text, rate, output_lang, voice_backend="gtts",
     use_voxcpm = voice_backend == "voxcpm"
     piper_voice = voice_model
     custom_model = voice_model
-    use_moss = voice_backend == "moss"
-    moss_model = voice_model
     use_moss = voice_backend == "moss"
     moss_model = voice_model
 
