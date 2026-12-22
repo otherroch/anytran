@@ -111,6 +111,29 @@ anytran --rtsp rtsp://camera-url \
 
 Install: `pip install "anytran[voxcpm]"`
 
+### Voice cloning with MOSS-TTS (--voice-backend moss --voice-match)
+
+When `--voice-match` is used with the `moss` backend, anytran supplies a reference audio
+clip from the input stream to MOSS-TTS (OpenMOSS/MOSS-TTS-v1.5) for zero-shot voice cloning:
+
+```bash
+# Zero-shot voice cloning with MOSS-TTS
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend moss --voice-match
+
+# Real-time RTSP with MOSS-TTS voice cloning
+anytran --rtsp rtsp://camera-url \
+  --output-lang fr \
+  --slate-voice french.wav \
+  --voice-backend moss \
+  --voice-match \
+  --verbose
+```
+
+**Supported languages for MOSS-TTS:** multilingual (model supports many languages; language is inferred from the input text).
+
+Install: ensure `transformers` is available; MOSS-TTS uses `transformers` AutoModel/AutoProcessor with `trust_remote_code`.
+
 ## Combining with Other Features
 
 The voice matching feature works seamlessly with other voicetran features:
