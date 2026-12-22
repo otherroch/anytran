@@ -415,6 +415,35 @@ class TestFileInputText(unittest.TestCase):
         self.assertNotIn("English: ", content)
         self.assertNotIn("French: ", content)
 
+    @patch("anytran.runners.run_file_input.translate_text")
+    def test_text_file_english_input_skips_stage1_translation(self, mock_translate_text):
+        """English text input should write output without requiring Stage-1 translation."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            input_path = os.path.join(tmpdir, "input.txt")
+            output_path = os.path.join(tmpdir, "out.txt")
+            with open(input_path, mode="w", encoding="utf-8") as fh:
+                fh.write("hello world")
+
+            run_file_input(
+                input_path,
+                input_lang="en",
+                output_lang="en",
+                slate_text_file=output_path,
+                magnitude_threshold=0.001,
+                output_audio_path=None,
+                mqtt_broker=None,
+                text_translation_target="en",
+                slate_backend="googletrans",
+                lang_prefix=False,
+                normalize=False,
+            )
+
+            with open(output_path, mode="r", encoding="utf-8") as fh:
+                content = fh.read().strip()
+
+        self.assertEqual("hello world", content)
+        mock_translate_text.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # Tests for the lang_prefix option via process_audio_chunk
