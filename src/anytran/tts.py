@@ -2069,12 +2069,14 @@ def synthesize_tts_pcm_with_cloning(
     use_indextts = voice_backend == "indextts"
     use_coqui = voice_backend == "coqui"
     use_voxcpm = voice_backend == "voxcpm"
+    use_moss = voice_backend == "moss"
     piper_voice = voice_model
     custom_model = voice_model
     fish_model = voice_model
     indextts_model = voice_model
     coqui_model = voice_model
     voxcpm_model = voice_model
+    moss_model = voice_model
 
     if not translated_text:
         return None
