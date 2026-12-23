@@ -39,7 +39,7 @@ RUN if [[ "$TARGETARCH" = "amd64" ]]; then \
         fi; \
     elif [[ "$TARGETARCH" = "arm64" ]]; then \
         echo "Build for ARM64 with NO CUDA ..." && \
-        pip install torch torchvision torchaudio--index-url https://download.pytorch.org/whl/cpu; \
+        pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu; \
     else \
         echo "Unsupported architecture: $TARGETARCH" >&2 && exit 1; \
     fi
