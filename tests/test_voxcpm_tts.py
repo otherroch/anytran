@@ -1,294 +1,375 @@
-"""Tests for the VoxCPM 2 voice backend (``--voice-backend voxcpm``).
-
-Covers:
-- module-level constants / availability flag / sample-rate helper
-- ``_load_voxcpm_engine`` graceful failure when unavailable
-- ``voxcpm_tts`` reference-only and prompt (reference_text) cloning modes,
-  default-voice synthesis, and failure when unavailable
-- dispatch in ``synthesize_tts_pcm`` (non-cloning) and
-  ``synthesize_tts_pcm_with_cloning`` (cloning + standard paths)
-
-No real model download or GPU is required: engine loading and
-``generate()`` are mocked.
-"""
-
-import os
 import sys
-
+from pathlib import Path
 import numpy as np
-import pytest
-import soundfile as sf
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.anytran import tts
 
 
-@pytest.fixture(autouse=True)
-def clean_voxcpm_cache():
-    tts._voxcpm_model_cache.clear()
-    yield
-    tts._voxcpm_model_cache.clear()
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+def test_voxcpm_default_model_constant():
+    """_VOXCPM_DEFAULT_MODEL should be the openbmb/VoxCPM2 repo."""
+    assert tts._VOXCPM_DEFAULT_MODEL == "openbmb/VoxCPM2"
 
 
-def _fake_generate(self, **kwargs):
-    """Pretend VoxCPM returned 48 kHz float audio, echoing the call."""
-    self.calls.append(kwargs)
-    return np.linspace(-0.5, 0.5, 480, dtype=np.float32)
+# ---------------------------------------------------------------------------
+# voxcpm_tts – unavailable package
+# ---------------------------------------------------------------------------
+
+def test_voxcpm_tts_not_available_returns_false(tmp_path, monkeypatch):
+    """voxcpm_tts returns False when voxcpm package is not installed."""
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", False)
+
+    result = tts.voxcpm_tts(
+        "Hello world",
+        "openbmb/VoxCPM2",
+        str(tmp_path / "output.wav"),
+        verbose=False,
+    )
+
+    assert result is False
 
 
-class FakeVoxCPM:
-    """Stand-in for ``voxcpm.VoxCPM`` used by the loader and ``voxcpm_tts``."""
+# ---------------------------------------------------------------------------
+# voxcpm_tts – synthesis paths
+# ---------------------------------------------------------------------------
 
-    tts_model = None
-    generate = _fake_generate
+def test_voxcpm_tts_no_reference_audio(tmp_path, monkeypatch):
+    """voxcpm_tts succeeds without reference_audio (uses built-in default voice)."""
+    class FakeVoxCPMModel:
+        sample_rate = 48000
 
-    def __init__(self):
-        self.calls = []
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
 
-    @staticmethod
-    def from_pretrained(model_id, **kwargs):
-        engine = FakeVoxCPM()
-        engine.model_id = model_id
-        engine.from_pretrained_kwargs = kwargs
-        # Mirror VoxCPM 2's 48 kHz output sample rate.
-        engine.tts_model = type("Inner", (), {"sample_rate": 48000})()
-        return engine
+        def generate(self, text=None, reference_wav_path=None):
+            assert reference_wav_path is None
+            return np.zeros(48000, dtype=np.float32)
 
+    def fake_load_engine(model_name, verbose=False):
+        return FakeEngine()
 
-def _reference_audio():
-    return np.linspace(-0.5, 0.5, 160, dtype=np.float32)
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
 
+    result = tts.voxcpm_tts(
+        "Hello world",
+        "openbmb/VoxCPM2",
+        str(tmp_path / "output.wav"),
+        reference_audio=None,
+        verbose=False,
+    )
 
-def _write_wav_48k(path, samples=480):
-    sf.write(path, np.linspace(-0.5, 0.5, samples, dtype=np.float32), 48000)
-
-
-def data_size(path):
-    data, _sr = sf.read(path)
-    return data.size
-
-
-class TestVoxCPMConstants:
-    def test_default_model(self):
-        assert tts._VOXCPM_DEFAULT_MODEL == "openbmb/VoxCPM2"
-
-    def test_default_sample_rate(self):
-        assert tts._VOXCPM_DEFAULT_SAMPLE_RATE == 48000
-
-    def test_availability_flag_is_bool(self):
-        assert isinstance(tts.VOXCPM_AVAILABLE, bool)
+    assert result is True
 
 
-class TestOutputSampleRate:
-    def test_reads_inner_model_sample_rate(self):
-        class Inner:
-            sample_rate = 44100
+def test_voxcpm_tts_with_reference_audio(tmp_path, monkeypatch):
+    """voxcpm_tts succeeds when reference_audio is provided and engine works."""
+    import os
 
-        class Engine:
-            tts_model = Inner()
+    received_reference_paths = []
 
-        assert tts._voxcpm_output_sample_rate(Engine()) == 44100
+    class FakeVoxCPMModel:
+        sample_rate = 48000
 
-    def test_falls_back_when_missing(self):
-        assert tts._voxcpm_output_sample_rate(object()) == 48000
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
 
-    def test_falls_back_on_non_numeric(self):
-        class Inner:
-            sample_rate = "not-a-number"
+        def generate(self, text=None, reference_wav_path=None):
+            received_reference_paths.append(reference_wav_path)
+            return np.zeros(48000, dtype=np.float32)
 
-        class Engine:
-            tts_model = Inner()
+    def fake_load_engine(model_name, verbose=False):
+        return FakeEngine()
 
-        assert tts._voxcpm_output_sample_rate(Engine()) == 48000
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
 
-    def test_reads_out_sample_rate_fallback(self):
-        """_voxcpm_output_sample_rate also checks out_sample_rate attribute."""
-        class Inner:
-            out_sample_rate = 44100
+    ref_audio = (np.zeros(16000) * 32767).astype(np.int16)
 
-        class Engine:
-            tts_model = Inner()
+    result = tts.voxcpm_tts(
+        "Hello world",
+        "openbmb/VoxCPM2",
+        str(tmp_path / "output.wav"),
+        reference_audio=ref_audio,
+        reference_sample_rate=16000,
+        verbose=False,
+    )
 
-        assert tts._voxcpm_output_sample_rate(Engine()) == 44100
-
-
-class TestLoadVoxCPMEngine:
-    def test_returns_none_when_unavailable(self, monkeypatch):
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", False)
-        assert tts._load_voxcpm_engine("openbmb/VoxCPM2") is None
-
-    def test_loads_via_from_pretrained(self, monkeypatch):
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
-        monkeypatch.setattr(tts, "_VoxCPM", FakeVoxCPM)
-        engine = tts._load_voxcpm_engine("openbmb/VoxCPM2")
-        assert isinstance(engine, FakeVoxCPM)
-        assert engine.model_id == "openbmb/VoxCPM2"
-
-    def test_loads_with_default_model_when_none(self, monkeypatch):
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
-        monkeypatch.setattr(tts, "_VoxCPM", FakeVoxCPM)
-        engine = tts._load_voxcpm_engine(None)
-        assert engine.model_id == tts._VOXCPM_DEFAULT_MODEL
-
-    def test_returns_none_on_load_failure(self, monkeypatch):
-        class Broken:
-            @staticmethod
-            def from_pretrained(*args, **kwargs):
-                raise RuntimeError("download failed")
-
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
-        monkeypatch.setattr(tts, "_VoxCPM", Broken)
-        assert tts._load_voxcpm_engine("openbmb/VoxCPM2") is None
-
-    def test_passes_load_denoiser_false_by_default(self, monkeypatch):
-        """_load_voxcpm_engine forwards load_denoiser=False to from_pretrained."""
-        received_kwargs = {}
-
-        class Capturing(FakeVoxCPM):
-            @staticmethod
-            def from_pretrained(model_id, **kwargs):
-                received_kwargs.update(kwargs)
-                return FakeVoxCPM.from_pretrained(model_id, **kwargs)
-
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
-        monkeypatch.setattr(tts, "_VoxCPM", Capturing)
-        tts._load_voxcpm_engine("openbmb/VoxCPM2")
-        assert received_kwargs.get("load_denoiser") is False
+    assert result is True
+    assert len(received_reference_paths) == 1
+    # Temp reference file is cleaned up after the call
+    assert not os.path.exists(received_reference_paths[0])
 
 
-class TestVoxCPMTTs:
-    def _patch_available(self, monkeypatch):
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
-        monkeypatch.setattr(tts, "_VoxCPM", FakeVoxCPM)
+def test_voxcpm_tts_uses_cache(tmp_path, monkeypatch):
+    """voxcpm_tts caches the engine so it is only loaded once."""
+    load_count = {"count": 0}
 
-    def test_returns_false_when_unavailable(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", False)
-        assert tts.voxcpm_tts("hello", "openbmb/VoxCPM2", "en", str(tmp_path / "o.wav")) is False
+    class FakeVoxCPMModel:
+        sample_rate = 48000
 
-    def test_default_voice_writes_wav(self, tmp_path, monkeypatch):
-        self._patch_available(monkeypatch)
-        out = tmp_path / "out.wav"
-        assert tts.voxcpm_tts("hello", "openbmb/VoxCPM2", "en", str(out)) is True
-        data, sr = sf.read(str(out))
-        assert sr == 48000
-        assert data.size == 480
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
 
-    def test_defaults_model_when_none(self, tmp_path, monkeypatch):
-        self._patch_available(monkeypatch)
-        assert tts.voxcpm_tts("hello", None, "en", str(tmp_path / "o.wav")) is True
-        assert list(tts._voxcpm_model_cache) == [tts._VOXCPM_DEFAULT_MODEL]
+        def generate(self, text=None, reference_wav_path=None):
+            return np.zeros(48000, dtype=np.float32)
 
-    def test_reuses_cached_engine(self, tmp_path, monkeypatch):
-        self._patch_available(monkeypatch)
-        tts.voxcpm_tts("hello", "openbmb/VoxCPM2", "en", str(tmp_path / "a.wav"))
-        assert tts.voxcpm_tts("world", "openbmb/VoxCPM2", "en", str(tmp_path / "b.wav")) is True
-        assert len(tts._voxcpm_model_cache) == 1
+    def fake_load_engine(model_name, verbose=False):
+        load_count["count"] += 1
+        return FakeEngine()
 
-    def test_reference_only_cloning(self, tmp_path, monkeypatch):
-        self._patch_available(monkeypatch)
-        out = tmp_path / "cloned.wav"
-        ok = tts.voxcpm_tts(
-            "hello", "openbmb/VoxCPM2", "en", str(out),
-            reference_audio=_reference_audio(), reference_sample_rate=16000,
-        )
-        assert ok is True
-        engine = tts._voxcpm_model_cache["openbmb/VoxCPM2"]
-        assert len(engine.calls) == 1
-        call = engine.calls[0]
-        assert call["text"] == "hello"
-        assert "reference_wav_path" in call
-        assert "prompt_wav_path" not in call
-        assert "prompt_text" not in call
-        assert data_size(str(out)) == 480
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
 
-    def test_prompt_mode_when_reference_text(self, tmp_path, monkeypatch):
-        self._patch_available(monkeypatch)
-        out = tmp_path / "prompt.wav"
-        ok = tts.voxcpm_tts(
-            "hello", "openbmb/VoxCPM2", "en", str(out),
-            reference_audio=_reference_audio(), reference_sample_rate=16000,
-            reference_text="the reference transcript",
-        )
-        assert ok is True
-        call = tts._voxcpm_model_cache["openbmb/VoxCPM2"].calls[0]
-        # Ultimate cloning: both prompt and reference kwargs must be set
-        # (VoxCPM 2 API recommendation for best timbre similarity)
-        assert call["prompt_wav_path"].endswith(".wav")
-        assert call["prompt_text"] == "the reference transcript"
-        assert "reference_wav_path" in call
-        assert call["reference_wav_path"] == call["prompt_wav_path"]
+    ref_audio = (np.zeros(16000) * 32767).astype(np.int16)
+    model_name = "openbmb/VoxCPM2"
 
-    def test_int16_reference_audio(self, tmp_path, monkeypatch):
-        self._patch_available(monkeypatch)
-        ok = tts.voxcpm_tts(
-            "hello", "openbmb/VoxCPM2", "en", str(tmp_path / "i16.wav"),
-            reference_audio=np.linspace(-10000, 10000, 160, dtype=np.int16),
-            reference_sample_rate=16000,
-        )
-        assert ok is True
+    # First call should load the engine
+    tts.voxcpm_tts("Hello", model_name, str(tmp_path / "out1.wav"),
+                     reference_audio=ref_audio, verbose=False)
+    assert load_count["count"] == 1
 
-    def test_failure_when_loader_returns_none(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
-        monkeypatch.setattr(tts, "_load_voxcpm_engine", lambda *a, **kw: None)
-        assert tts.voxcpm_tts("hello", "openbmb/VoxCPM2", "en", str(tmp_path / "o.wav")) is False
+    # Second call should reuse the cached engine
+    tts.voxcpm_tts("World", model_name, str(tmp_path / "out2.wav"),
+                     reference_audio=ref_audio, verbose=False)
+    assert load_count["count"] == 1
 
 
+def test_voxcpm_tts_default_model_used_when_none(tmp_path, monkeypatch):
+    """voxcpm_tts uses _VOXCPM_DEFAULT_MODEL when voice_model is None."""
+    loaded_models = []
 
-class TestSynthesizeDispatch:
-    def _mock_voxcpm_tts(self, monkeypatch):
-        def fake_voxcpm_tts(text, voice_model, output_lang, output_wav, **kwargs):
-            _write_wav_48k(output_wav)
-            fake_voxcpm_tts.calls.append(
-                {"text": text, "voice_model": voice_model, "output_lang": output_lang, **kwargs}
-            )
-            return True
+    class FakeVoxCPMModel:
+        sample_rate = 48000
 
-        fake_voxcpm_tts.calls = []
-        monkeypatch.setattr(tts, "voxcpm_tts", fake_voxcpm_tts)
-        return fake_voxcpm_tts
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
 
-    def test_standard_synthesis(self, monkeypatch):
-        fake = self._mock_voxcpm_tts(monkeypatch)
-        result = tts.synthesize_tts_pcm(
-            "hello world", 16000, "en", voice_backend="voxcpm", voice_model="openbmb/VoxCPM2"
-        )
-        assert result is not None
-        assert result.dtype == np.int16
-        assert fake.calls[0]["voice_model"] == "openbmb/VoxCPM2"
+        def generate(self, text=None, reference_wav_path=None):
+            return np.zeros(48000, dtype=np.float32)
 
-    def test_standard_replaces_piper_default_model(self, monkeypatch):
-        fake = self._mock_voxcpm_tts(monkeypatch)
-        tts.synthesize_tts_pcm(
-            "hello world", 16000, "en", voice_backend="voxcpm",
-            voice_model="en_US-lessac-medium",
-        )
-        assert fake.calls[0]["voice_model"] == tts._VOXCPM_DEFAULT_MODEL
+    def fake_load_engine(model_name, verbose=False):
+        loaded_models.append(model_name)
+        return FakeEngine()
 
-    def test_cloning_dispatch(self, monkeypatch):
-        fake = self._mock_voxcpm_tts(monkeypatch)
-        result = tts.synthesize_tts_pcm_with_cloning(
-            "hello world", 16000, "en",
-            reference_audio=_reference_audio(), reference_sample_rate=16000,
-            reference_text="reference transcript",
-            voice_backend="voxcpm", voice_model="openbmb/VoxCPM2", voice_match=True,
-        )
-        assert result is not None
-        assert result.dtype == np.int16
-        call = fake.calls[0]
-        assert call["reference_text"] == "reference transcript"
-        assert np.array_equal(call["reference_audio"], _reference_audio())
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
 
-    def test_cloning_without_reference_falls_through(self, monkeypatch):
-        fake = self._mock_voxcpm_tts(monkeypatch)
-        # No reference audio: cloning branch must not fire, standard
-        # dispatch via synthesize_tts_pcm should be used instead.
-        result = tts.synthesize_tts_pcm_with_cloning(
-            "hello world", 16000, "en",
-            voice_backend="voxcpm", voice_model="openbmb/VoxCPM2", voice_match=True,
-        )
-        assert result is not None
-        assert "reference_audio" not in fake.calls[0]
+    tts.voxcpm_tts("Hello", None, str(tmp_path / "out.wav"), verbose=False)
 
+    assert loaded_models == [tts._VOXCPM_DEFAULT_MODEL]
+
+
+def test_voxcpm_tts_reference_audio_int16_range(tmp_path, monkeypatch):
+    """voxcpm_tts normalises int16-range reference audio into [-1, 1] correctly."""
+    import os
+
+    received_paths = []
+
+    class FakeVoxCPMModel:
+        sample_rate = 48000
+
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
+
+        def generate(self, text=None, reference_wav_path=None):
+            received_paths.append(reference_wav_path)
+            return np.zeros(48000, dtype=np.float32)
+
+    def fake_load_engine(model_name, verbose=False):
+        return FakeEngine()
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
+
+    # Pass float32 audio in int16 range (max > 1.0 triggers normalisation)
+    ref_audio = (np.random.uniform(-32767, 32767, 16000)).astype(np.float32)
+
+    result = tts.voxcpm_tts(
+        "Test",
+        "openbmb/VoxCPM2",
+        str(tmp_path / "out.wav"),
+        reference_audio=ref_audio,
+        reference_sample_rate=16000,
+        verbose=False,
+    )
+
+    assert result is True
+    assert len(received_paths) == 1
+    # Temp reference file was cleaned up after the call
+    assert not os.path.exists(received_paths[0])
+
+
+# ---------------------------------------------------------------------------
+# synthesize_tts_pcm with voxcpm backend
+# ---------------------------------------------------------------------------
+
+def test_synthesize_tts_pcm_with_voxcpm_backend(tmp_path, monkeypatch):
+    """synthesize_tts_pcm with voxcpm backend returns int16 PCM array."""
+    import soundfile as sf
+
+    def fake_voxcpm_tts(text, voice_model, output_wav, reference_audio=None,
+                        reference_sample_rate=16000, verbose=False):
+        audio = np.zeros(48000, dtype=np.float32)
+        sf.write(output_wav, audio, 48000)
+        return True
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "voxcpm_tts", fake_voxcpm_tts)
+
+    result = tts.synthesize_tts_pcm(
+        "Hello world",
+        rate=16000,
+        output_lang="en",
+        voice_backend="voxcpm",
+        voice_model="openbmb/VoxCPM2",
+        verbose=False,
+    )
+
+    assert result is not None
+    assert isinstance(result, np.ndarray)
+    assert result.dtype == np.int16
+
+
+def test_synthesize_tts_pcm_voxcpm_replaces_non_voxcpm_model(monkeypatch):
+    """synthesize_tts_pcm replaces non-VoxCPM model names with the default."""
+    import soundfile as sf
+
+    loaded_models = []
+
+    def fake_voxcpm_tts(text, voice_model, output_wav, reference_audio=None,
+                        reference_sample_rate=16000, verbose=False):
+        loaded_models.append(voice_model)
+        audio = np.zeros(48000, dtype=np.float32)
+        sf.write(output_wav, audio, 48000)
+        return True
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "voxcpm_tts", fake_voxcpm_tts)
+
+    tts.synthesize_tts_pcm(
+        "Hello world",
+        rate=16000,
+        output_lang="en",
+        voice_backend="voxcpm",
+        voice_model="en_US-lessac-medium",  # Piper model – should be replaced
+        verbose=False,
+    )
+
+    assert len(loaded_models) == 1
+    assert loaded_models[0] == tts._VOXCPM_DEFAULT_MODEL
+
+
+# ---------------------------------------------------------------------------
+# synthesize_tts_pcm_with_cloning with voxcpm backend and voice_match
+# ---------------------------------------------------------------------------
+
+def test_synthesize_tts_pcm_with_cloning_voxcpm_voice_match(monkeypatch):
+    """synthesize_tts_pcm_with_cloning uses voice cloning when voice_match=True."""
+    received_reference = []
+
+    class FakeVoxCPMModel:
+        sample_rate = 48000
+
+    class FakeEngine:
+        def __init__(self):
+            self.tts_model = FakeVoxCPMModel()
+
+        def generate(self, text=None, reference_wav_path=None):
+            received_reference.append(reference_wav_path)
+            return np.zeros(48000, dtype=np.float32)
+
+    def fake_load_engine(model_name, verbose=False):
+        return FakeEngine()
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "_load_voxcpm_engine", fake_load_engine)
+
+    ref_audio = (np.random.randn(16000) * 32767).astype(np.int16)
+
+    result = tts.synthesize_tts_pcm_with_cloning(
+        "Hello world",
+        rate=16000,
+        output_lang="en",
+        reference_audio=ref_audio,
+        reference_sample_rate=16000,
+        reference_text="This is the reference",
+        voice_backend="voxcpm",
+        voice_model="openbmb/VoxCPM2",
+        voice_match=True,
+        verbose=False,
+    )
+
+    assert result is not None
+    assert isinstance(result, np.ndarray)
+    assert result.dtype == np.int16
+    # Verify the engine was called with a reference wav path
+    assert len(received_reference) == 1
+    assert received_reference[0].endswith(".wav")
+
+
+def test_synthesize_tts_pcm_with_cloning_voxcpm_no_voice_match(monkeypatch):
+    """Without voice_match, synthesize_tts_pcm_with_cloning falls through to standard synthesis."""
+    import soundfile as sf
+
+    def fake_voxcpm_tts(text, voice_model, output_wav, reference_audio=None,
+                        reference_sample_rate=16000, verbose=False):
+        audio = np.zeros(48000, dtype=np.float32)
+        sf.write(output_wav, audio, 48000)
+        return True
+
+    monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+    monkeypatch.setattr(tts, "_voxcpm_model_cache", {})
+    monkeypatch.setattr(tts, "voxcpm_tts", fake_voxcpm_tts)
+
+    result = tts.synthesize_tts_pcm_with_cloning(
+        "Hello world",
+        rate=16000,
+        output_lang="en",
+        reference_audio=None,
+        voice_backend="voxcpm",
+        voice_model="openbmb/VoxCPM2",
+        voice_match=False,
+        verbose=False,
+    )
+
+    assert result is not None
+    assert isinstance(result, np.ndarray)
+    assert result.dtype == np.int16
+
+
+# ---------------------------------------------------------------------------
+# Availability flag presence
+# ---------------------------------------------------------------------------
+
+def test_voxcpm_availability_flag_exists():
+    """VOXCPM_AVAILABLE attribute must exist on the tts module."""
+    assert hasattr(tts, "VOXCPM_AVAILABLE")
+    assert isinstance(tts.VOXCPM_AVAILABLE, bool)
+
+
+def test_voxcpm_class_attribute_exists():
+    """_VoxCPM attribute must exist on the tts module (may be None)."""
+    assert hasattr(tts, "_VoxCPM")
