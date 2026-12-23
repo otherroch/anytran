@@ -44,17 +44,6 @@ coqui = ["coqui-tts", "torch"]
 # Then install this extra for the remaining deps:
 #   pip install "anytran[index-tts]"
 index-tts = ["torch", "huggingface_hub"]
-# VoxCPM 2 (OpenBMB) is a tokenizer-free TTS model: 2B parameters, 30
-# languages, zero-shot voice cloning, 48kHz output. Requires Python >= 3.10
-# (<3.13), PyTorch >= 2.5.0. Install: pip install "anytran[voxcpm]"
-voxcpm = ["voxcpm", "torch", "huggingface_hub"]
-# MOSS-TTS (OpenMOSS) is not published on PyPI; checkpoints are HuggingFace
-# repos loaded via transformers AutoModel/AutoProcessor with
-# trust_remote_code=True (https://github.com/OpenMOSS/MOSS-TTS). Requires
-# Python >= 3.10 and a CUDA GPU is strongly recommended (upstream pins
-# torch==2.9.1+cu128 / transformers==5.0.0; for CUDA use the upstream
-# torch-runtime profile in a dedicated venv). Install: pip install "anytran[moss-tts]"
-moss-tts = ["torch", "torchaudio", "transformers", "huggingface_hub", "accelerate"]
 # For CUDA support: install pywhispercpp separately FIRST with editable flag
 # GGML_CUDA=1 pip install -e git+https://github.com/absadiki/pywhispercpp#egg=pywhispercpp
 # Then: pip install -e .[whispercpp]
