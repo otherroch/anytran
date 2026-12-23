@@ -129,7 +129,7 @@ These options save or output the English transcription from Stage 1.
 - **When it runs**: Only if voice output is requested
 - **TTS engine**:
   - Default: auto (Piper if available, otherwise gTTS)
-  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui)
+  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, voxcpm)
 
 ---
 
@@ -158,7 +158,7 @@ These options save or output the translated text (or re-output if `output-lang` 
   - If `output-lang` = `en`: Reads English text aloud
 - **TTS engine**:
   - Default: auto (Piper if available, otherwise gTTS)
-  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui)
+  - Override with `--voice-backend` to select a specific engine (piper, gtts, custom, fish, indextts, coqui, voxcpm)
   - Default: `output-lang` (or `en` if output-lang is `en`)
   - Can be overridden with `--voice-lang`
 - **Interactions**:
@@ -459,7 +459,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
 - **Interactions**:
   - Works with `--slate-voice` and Piper TTS
   - Pairs well with `--voice-backend piper`
-  - Provides reference audio for voice cloning with `--voice-backend custom` (Base model), `--voice-backend fish`, `--voice-backend indextts`, and `--voice-backend coqui`
+  - Provides reference audio for voice cloning with `--voice-backend custom` (Base model), `--voice-backend fish`, `--voice-backend indextts`, `--voice-backend coqui`, and `--voice-backend voxcpm`
   - See [VOICE_MATCHING.md](VOICE_MATCHING.md) for details
 
 ---

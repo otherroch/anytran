@@ -257,6 +257,51 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
+## `voxcpm` — VoxCPM 2
+
+Local neural TTS using [VoxCPM 2](https://huggingface.co/openbmb/VoxCPM2)
+(2B-parameter, 30 languages). Supports zero-shot voice cloning from a
+reference audio clip, and prompt mode when a reference transcript is
+available.
+
+- **Install**: `pip install "anytran[voxcpm]"` (requires Python >= 3.10)
+- **Offline**: Yes (after initial model download)
+- **GPU recommended**: Yes (falls back to CPU)
+- **Default model**: `openbmb/VoxCPM2` (48 kHz output)
+
+### Basic usage
+
+```bash
+# Synthesize in French (no voice cloning)
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm
+```
+
+### Voice cloning with --voice-match
+
+When `--voice-match` is enabled, anytran passes a reference audio clip
+from the input stream to VoxCPM 2 for zero-shot voice cloning. If a
+reference transcript is available it is used as a prompt; otherwise
+reference-only cloning is used:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm --voice-match
+```
+
+### Specifying a model
+
+Use `--voice-model` to override the default model with any VoxCPM
+model identifier:
+
+```bash
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm \
+  --voice-model openbmb/VoxCPM2
+```
+
+---
+
 ## Comparing backends
 
 | Feature | gtts | piper | custom | fish | indextts | coqui |

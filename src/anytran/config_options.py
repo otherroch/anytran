@@ -53,6 +53,10 @@ def _get_default_config():
         "slate_model": None,
         "libretranslate_url": None,
         # Voice / TTS
+        # voice_backend: "auto" | "piper" | "gtts" | "custom" | "fish" |
+        #   "indextts" | "coqui" | "voxcpm". voice_model defaults per
+        #   backend (piper: "en_US-lessac-medium", voxcpm: "openbmb/VoxCPM2",
+        #   ...); see _VOXCPM_DEFAULT_MODEL in tts.py.
         "voice_backend": "auto",
         "voice_model": "en_US-lessac-medium",
         "voice_lang": None,
