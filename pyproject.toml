@@ -44,16 +44,6 @@ coqui = ["coqui-tts", "torch"]
 # Then install this extra for the remaining deps:
 #   pip install "anytran[index-tts]"
 index-tts = ["torch", "huggingface_hub"]
-# VoxCPM 2 requires Python >= 3.10 and pulls in torch/torchaudio,
-# transformers, soundfile and librosa. Install: pip install "anytran[voxcpm]"
-# (on Python < 3.10 the extra is skipped via the environment marker).
-voxcpm = [
-  "voxcpm>=0.1; python_version >= '3.10'",
-  "torch; python_version >= '3.10'",
-  "torchaudio; python_version >= '3.10'",
-  "transformers; python_version >= '3.10'",
-  "huggingface_hub; python_version >= '3.10'",
-]
 # For CUDA support: install pywhispercpp separately FIRST with editable flag
 # GGML_CUDA=1 pip install -e git+https://github.com/absadiki/pywhispercpp#egg=pywhispercpp
 # Then: pip install -e .[whispercpp]

@@ -52,6 +52,8 @@ On Linux, you may need to execute this shell script to install various system pa
 - Piper TTS: `pip install -e .[piper]`
 - Custom TTS (Qwen3-TTS): `pip install -e .[custom]`
 - Fish-speech TTS: `pip install -e .[fish]`
+- VoxCPM 2 TTS: `pip install "anytran[voxcpm]"`
+- MOSS-TTS v1.5 TTS: `pip install "anytran[moss-tts]"` (Python >= 3.10, CUDA recommended)
 - Whisper backends:
   - `pip install -e .[whispercpp]` or
   - `pip install -e .[faster-whisper]` or

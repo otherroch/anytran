@@ -8,7 +8,7 @@ The voice matching feature allows the output voice (slate-voice) to match the in
 
 1. **`--voice-match`**: Automatically selects the best matching Piper TTS voice based on the input speaker's characteristics (pitch, gender, etc.)
 
-For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`, `voxcpm`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
+For backends that support voice cloning (`custom`, `fish`, `indextts`, `coqui`), `--voice-match` additionally supplies a reference audio clip from the input stream to enable zero-shot voice cloning.
 
 ## Installation
 
@@ -87,6 +87,62 @@ anytran --rtsp rtsp://camera-url \
 `en`, `es`, `fr`, `de`, `it`, `pt`, `pl`, `tr`, `ru`, `nl`, `cs`, `ar`, `zh-cn`, `hu`, `ko`, `ja`, `hi`
 
 Install: `pip install "anytran[coqui]"`
+
+### Voice cloning with VoxCPM (--voice-backend voxcpm --voice-match)
+
+When `--voice-match` is used with the `voxcpm` backend, anytran supplies a reference audio
+clip from the input stream to VoxCPM 2 for zero-shot voice cloning:
+
+```bash
+# Zero-shot voice cloning with VoxCPM 2
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend voxcpm --voice-match
+
+# Real-time RTSP with VoxCPM voice cloning
+anytran --rtsp rtsp://camera-url \
+  --output-lang fr \
+  --slate-voice french.wav \
+  --voice-backend voxcpm \
+  --voice-match \
+  --verbose
+```
+
+**Supported languages for VoxCPM 2:** 30 languages — language is inferred automatically from the input text, so no language mapping is needed.
+
+Install: `pip install "anytran[voxcpm]"`
+
+By default, anytran reuses one reference clip across chunk windows for VoxCPM
+to keep voice identity consistent. Use `--no-consistent-voice-clone` to revert
+to per-window reference audio.
+
+### Voice cloning with MOSS-TTS (--voice-backend moss-tts --voice-match)
+
+When `--voice-match` is used with the `moss-tts` backend (or legacy alias
+`moss`), anytran supplies a reference audio
+clip from the input stream to MOSS-TTS v1.5 for zero-shot voice cloning:
+
+```bash
+# Zero-shot voice cloning with MOSS-TTS v1.5
+anytran --input sample.wav --output-lang fr --slate-voice output.wav \
+  --voice-backend moss-tts --voice-match
+
+# Real-time RTSP with MOSS-TTS voice cloning
+anytran --rtsp rtsp://camera-url \
+  --output-lang fr \
+  --slate-voice french.wav \
+  --voice-backend moss-tts \
+  --voice-match \
+  --verbose
+```
+
+**Supported languages for MOSS-TTS v1.5:** 31 languages — the output language
+is passed as a language tag (e.g. `--output-lang fr` → `language="French"`).
+
+Install: `pip install "anytran[moss-tts]"` (Python ≥ 3.10, CUDA recommended)
+
+By default, anytran reuses one reference clip across chunk windows for MOSS-TTS
+to keep voice identity consistent. Use `--no-consistent-voice-clone` to revert
+to per-window reference audio.
 
 ## Combining with Other Features
 

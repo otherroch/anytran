@@ -3,7 +3,8 @@
 This document describes all available TTS backends for voice synthesis in anytran.
 
 Voice output is produced in **Stage 3** when `--scribe-voice` or `--slate-voice` is specified.  
-The backend is selected with `--voice-backend`.
+The backend is selected with `--voice-backend` (`moss` is accepted as a
+legacy alias for `moss-tts`).
 
 ---
 
@@ -18,6 +19,8 @@ The backend is selected with `--voice-backend`.
 | `fish`     | Local neural (fish-speech) | ✓ | ✓          | `pip install -e .[fish]`         |
 | `indextts` | Local neural (IndexTTS)    | ✓ | ✓          | see [IndexTTS install](#indextts-indexteamindextts-2) |
 | `coqui`    | Local neural (coqui-tts XTTS v2) | ✓ | ✓     | `pip install -e .[coqui]`        |
+| `voxcpm`   | Local neural (VoxCPM 2)           | ✓ | ✓     | `pip install "anytran[voxcpm]"`  |
+| `moss-tts` | Local neural (MOSS-TTS v1.5)      | ✓ | ✓     | `pip install "anytran[moss-tts]"` |
 
 ---
 
@@ -257,68 +260,23 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ---
 
-## `voxcpm` — VoxCPM 2
-
-Local neural TTS using [VoxCPM 2](https://huggingface.co/openbmb/VoxCPM2)
-(2B-parameter, 30 languages). Supports zero-shot voice cloning from a
-reference audio clip, and prompt mode when a reference transcript is
-available.
-
-- **Install**: `pip install "anytran[voxcpm]"` (requires Python >= 3.10)
-- **Offline**: Yes (after initial model download)
-- **GPU recommended**: Yes (falls back to CPU)
-- **Default model**: `openbmb/VoxCPM2` (48 kHz output)
-
-### Basic usage
-
-```bash
-# Synthesize in French (no voice cloning)
-anytran --input sample.wav --output-lang fr --slate-voice output.wav \
-  --voice-backend voxcpm
-```
-
-### Voice cloning with --voice-match
-
-When `--voice-match` is enabled, anytran passes a reference audio clip
-from the input stream to VoxCPM 2 for zero-shot voice cloning. If a
-reference transcript is available it is used as a prompt; otherwise
-reference-only cloning is used:
-
-```bash
-anytran --input sample.wav --output-lang fr --slate-voice output.wav \
-  --voice-backend voxcpm --voice-match
-```
-
-### Specifying a model
-
-Use `--voice-model` to override the default model with any VoxCPM
-model identifier:
-
-```bash
-anytran --input sample.wav --output-lang fr --slate-voice output.wav \
-  --voice-backend voxcpm \
-  --voice-model openbmb/VoxCPM2
-```
-
----
-
 ## Comparing backends
 
-| Feature | gtts | piper | custom | fish | indextts | coqui |
-|---------|------|-------|--------|------|----------|-------|
-| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ |
-| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended |
-| Language breadth | wide | wide | wide | wide | wide | 17 languages |
-| Naturalness | medium | good | excellent | excellent | excellent | excellent |
-| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow |
-| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Feature | gtts | piper | custom | fish | indextts | coqui | voxcpm | moss-tts |
+|---------|------|-------|--------|------|----------|-------|--------|
+| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended | recommended | recommended |
+| Language breadth | wide | wide | wide | wide | wide | 17 languages | 30 languages | 31 languages |
+| Naturalness | medium | good | excellent | excellent | excellent | excellent | excellent |
+| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow | slow | slow |
+| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (needs <3.13) | ✓ (needs >=3.10) |
 
 ---
 
 ## See also
 
-- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, and coqui
+- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, coqui, VoxCPM, and MOSS-TTS
 - [Command Line Options Reference](OPTIONS.md) — full reference for `--voice-backend`, `--voice-model`, `--voice-lang`, and `--voice-match`
 - [Installation](INSTALLATION.md) — GPU support and per-feature install commands
 

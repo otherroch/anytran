@@ -2,7 +2,7 @@ from anytran.audio_io import output_audio
 from anytran.chatlog import ChatLogger, extract_ip_from_rtsp_url
 from anytran.mqtt_client import init_mqtt
 from anytran.normalizer import normalize_text
-from anytran.processing import process_audio_chunk
+from anytran.processing import clear_voice_clone_reference_cache, process_audio_chunk
 from anytran.stream_rtsp import stream_rtsp_audio
 from anytran.timing import TimingsAggregator
 from anytran.utils import compute_window_params
@@ -44,6 +44,7 @@ def run_multi_rtsp(
     scribe_text_file=None,
     slate_text_file=None,
     voice_match=False,
+    consistent_voice_clone=True,
     dedup=False,
     lang_prefix=False,
     normalize=True,
@@ -86,6 +87,7 @@ def run_multi_rtsp(
     timing_stats = TimingsAggregator("multi_rtsp") if timers else None
 
     def worker(rtsp_url, idx):
+        voice_clone_session_id = object()
         # Deduplication tracking for this worker's stream
         last_scribe_output = None
         last_slate_output = None
@@ -149,6 +151,8 @@ def run_multi_rtsp(
                             scribe_tts_segments=local_scribe_audio_segments,
                             slate_tts_segments=local_slate_audio_segments,
                             voice_match=voice_match,
+                            consistent_voice_clone=consistent_voice_clone,
+                            voice_clone_session_id=voice_clone_session_id,
                             lang_prefix=lang_prefix,
                         )
                         # Deduplication: Write outputs only if not in recent window (if dedup enabled)
@@ -193,6 +197,7 @@ def run_multi_rtsp(
             if verbose:
                 print(f"[Stream {idx}] Stopped.")
         finally:
+            clear_voice_clone_reference_cache(voice_clone_session_id)
             if local_scribe_audio_segments is not None:
                 if len(local_scribe_audio_segments) > 0:
                     all_audio = np.concatenate(local_scribe_audio_segments)
