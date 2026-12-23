@@ -104,6 +104,16 @@ class TestOutputSampleRate:
 
         assert tts._voxcpm_output_sample_rate(Engine()) == 48000
 
+    def test_reads_out_sample_rate_fallback(self):
+        """_voxcpm_output_sample_rate also checks out_sample_rate attribute."""
+        class Inner:
+            out_sample_rate = 44100
+
+        class Engine:
+            tts_model = Inner()
+
+        assert tts._voxcpm_output_sample_rate(Engine()) == 44100
+
 
 class TestLoadVoxCPMEngine:
     def test_returns_none_when_unavailable(self, monkeypatch):
@@ -132,6 +142,21 @@ class TestLoadVoxCPMEngine:
         monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
         monkeypatch.setattr(tts, "_VoxCPM", Broken)
         assert tts._load_voxcpm_engine("openbmb/VoxCPM2") is None
+
+    def test_passes_load_denoiser_false_by_default(self, monkeypatch):
+        """_load_voxcpm_engine forwards load_denoiser=False to from_pretrained."""
+        received_kwargs = {}
+
+        class Capturing(FakeVoxCPM):
+            @staticmethod
+            def from_pretrained(model_id, **kwargs):
+                received_kwargs.update(kwargs)
+                return FakeVoxCPM.from_pretrained(model_id, **kwargs)
+
+        monkeypatch.setattr(tts, "VOXCPM_AVAILABLE", True)
+        monkeypatch.setattr(tts, "_VoxCPM", Capturing)
+        tts._load_voxcpm_engine("openbmb/VoxCPM2")
+        assert received_kwargs.get("load_denoiser") is False
 
 
 class TestVoxCPMTTs:
@@ -189,9 +214,12 @@ class TestVoxCPMTTs:
         )
         assert ok is True
         call = tts._voxcpm_model_cache["openbmb/VoxCPM2"].calls[0]
+        # Ultimate cloning: both prompt and reference kwargs must be set
+        # (VoxCPM 2 API recommendation for best timbre similarity)
         assert call["prompt_wav_path"].endswith(".wav")
         assert call["prompt_text"] == "the reference transcript"
-        assert "reference_wav_path" not in call
+        assert "reference_wav_path" in call
+        assert call["reference_wav_path"] == call["prompt_wav_path"]
 
     def test_int16_reference_audio(self, tmp_path, monkeypatch):
         self._patch_available(monkeypatch)

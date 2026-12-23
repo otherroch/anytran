@@ -1154,18 +1154,22 @@ def _voxcpm_output_sample_rate(engine):
     """Return the output sample rate of a loaded VoxCPM engine.
 
     The public ``VoxCPM`` wrapper exposes the underlying model as
-    ``tts_model``; VoxCPM 2 decodes at 48 kHz. Fall back to
-    ``_VOXCPM_DEFAULT_SAMPLE_RATE`` when the attribute is unavailable.
+    ``tts_model``; VoxCPM 2 decodes at 48 kHz.  Both ``sample_rate`` and
+    ``out_sample_rate`` are checked (different VoxCPM versions use either).
+    Falls back to ``_VOXCPM_DEFAULT_SAMPLE_RATE`` when no attribute is found.
     """
     inner = getattr(engine, "tts_model", None)
-    sr = getattr(inner, "sample_rate", None) or getattr(engine, "sample_rate", None)
+    sr = (getattr(inner, "sample_rate", None)
+          or getattr(inner, "out_sample_rate", None)
+          or getattr(engine, "sample_rate", None)
+          or getattr(engine, "out_sample_rate", None))
     try:
         return int(sr) if sr else _VOXCPM_DEFAULT_SAMPLE_RATE
     except (TypeError, ValueError):
         return _VOXCPM_DEFAULT_SAMPLE_RATE
 
 
-def _load_voxcpm_engine(model_name, verbose=False):
+def _load_voxcpm_engine(model_name, load_denoiser=False, verbose=False):
     """
     Load a VoxCPM engine for the given model name.
 
@@ -1178,6 +1182,10 @@ def _load_voxcpm_engine(model_name, verbose=False):
     model_name : str
         VoxCPM model identifier, e.g. ``"openbmb/VoxCPM2"`` (or a local
         directory containing ``config.json`` and weights).
+    load_denoiser : bool
+        Load the optional VoxCPM denoiser head (default: ``False``).
+        Setting ``False`` reduces memory and speeds up loading with no
+        perceptible quality loss for most use-cases.
     verbose : bool
         Print debug information.
 
@@ -1194,7 +1202,7 @@ def _load_voxcpm_engine(model_name, verbose=False):
         model_name = model_name or _VOXCPM_DEFAULT_MODEL
         if verbose:
             print(f"[VoxCPM] Loading model '{model_name}'...")
-        engine = _VoxCPM.from_pretrained(model_name)
+        engine = _VoxCPM.from_pretrained(model_name, load_denoiser=load_denoiser)
         if verbose:
             print("[VoxCPM] ✓ Engine loaded successfully")
         return engine
@@ -1234,9 +1242,11 @@ def voxcpm_tts(text, voice_model, output_lang, output_wav,
         Sample rate of *reference_audio* (default: 16000 Hz).
     reference_text : str or None
         Transcript of *reference_audio*. When supplied, the reference is
-        used in prompt (continuation) mode via ``prompt_wav_path`` +
-        ``prompt_text``; otherwise it is used in reference-only mode via
-        ``reference_wav_path``.
+        used in *ultimate cloning* mode (``prompt_wav_path`` + ``prompt_text``
+        + ``reference_wav_path``) which reproduces every vocal nuance;
+        without it, *controllable cloning* mode is used (``reference_wav_path``
+        only) which clones timbre while still accepting style-control
+        instructions embedded in ``text``.
     verbose : bool
         Print debug information.
 
@@ -1293,16 +1303,21 @@ def voxcpm_tts(text, voice_model, output_lang, output_wav,
                     ref_out.write(wav_buffer.getvalue())
 
                 if reference_text:
-                    # Prompt/continuation mode: prompt_wav_path must be
-                    # paired with prompt_text.
+                    # Ultimate cloning: prompt_wav_path + prompt_text reproduce
+                    # every vocal nuance; reference_wav_path further improves
+                    # timbre similarity (VoxCPM 2 API recommendation).
                     if verbose:
-                        print("[VoxCPM] Synthesizing with voice cloning (prompt mode)...")
+                        print("[VoxCPM] Synthesizing with voice cloning "
+                              "(ultimate mode: transcript + reference)...")
                     generate_kwargs["prompt_wav_path"] = ref_fp_path
                     generate_kwargs["prompt_text"] = reference_text
+                    generate_kwargs["reference_wav_path"] = ref_fp_path
                 else:
-                    # Reference-only mode: timbre cloning, no transcript needed.
+                    # Controllable cloning: timbre cloning, no transcript.
+                    # Style-control instructions may still be embedded in text.
                     if verbose:
-                        print("[VoxCPM] Synthesizing with voice cloning (reference-only mode)...")
+                        print("[VoxCPM] Synthesizing with voice cloning "
+                              "(controllable mode: reference only)...")
                     generate_kwargs["reference_wav_path"] = ref_fp_path
             else:
                 if verbose:
@@ -1315,7 +1330,10 @@ def voxcpm_tts(text, voice_model, output_lang, output_wav,
                 audio = next(audio)
             audio = np.asarray(audio, dtype=np.float32)
             if audio.ndim > 1:
-                audio = audio.mean(axis=0) if audio.shape[0] <= 2 else audio.mean(axis=1)
+                # VoxCPM should output mono; handle edge cases by averaging.
+                # For audio, samples >> channels, so the smaller axis is channels.
+                ch_axis = 0 if audio.shape[0] <= audio.shape[1] else 1
+                audio = audio.mean(axis=ch_axis)
             if audio.size == 0:
                 print("[VoxCPM][ERROR] generate() returned no audio")
                 return False

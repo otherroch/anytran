@@ -304,21 +304,21 @@ anytran --input sample.wav --output-lang fr --slate-voice output.wav \
 
 ## Comparing backends
 
-| Feature | gtts | piper | custom | fish | indextts | coqui |
-|---------|------|-------|--------|------|----------|-------|
-| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ |
-| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended |
-| Language breadth | wide | wide | wide | wide | wide | 17 languages |
-| Naturalness | medium | good | excellent | excellent | excellent | excellent |
-| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow |
-| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Feature | gtts | piper | custom | fish | indextts | coqui | voxcpm |
+|---------|------|-------|--------|------|----------|-------|--------|
+| Internet required | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Voice cloning | ✗ | ✗ | ✓ (Base) | ✓ | ✓ | ✓ | ✓ |
+| GPU needed | ✗ | ✗ | recommended | recommended | recommended | recommended | recommended |
+| Language breadth | wide | wide | wide | wide | wide | 17 languages | 30 languages |
+| Naturalness | medium | good | excellent | excellent | excellent | excellent | excellent |
+| Speed (CPU) | fast (cloud) | fast | slow | slow | slow | slow | slow |
+| Python 3.12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (< 3.13) |
 
 ---
 
 ## See also
 
-- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, and coqui
+- [Voice Matching](VOICE_MATCHING.md) — auto-matching voice features for Piper, custom (Base model), fish, IndexTTS, coqui, and VoxCPM
 - [Command Line Options Reference](OPTIONS.md) — full reference for `--voice-backend`, `--voice-model`, `--voice-lang`, and `--voice-match`
 - [Installation](INSTALLATION.md) — GPU support and per-feature install commands
 
