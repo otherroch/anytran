@@ -1,7 +1,7 @@
 from anytran.stream_output import get_wasapi_loopback_device_info, stream_output_audio
 from anytran.audio_io import output_audio
 from anytran.normalizer import normalize_text
-from anytran.processing import process_audio_chunk
+from anytran.processing import clear_voice_clone_reference_cache, process_audio_chunk
 from anytran.mqtt_client import init_mqtt
 from anytran.timing import TimingsAggregator
 from anytran.utils import compute_window_params
@@ -41,6 +41,7 @@ def run_realtime_output(
     scribe_text_file=None,
     slate_text_file=None,
     voice_match=False,
+    consistent_voice_clone=True,
     dedup=False,
     lang_prefix=False,
     normalize=True,
@@ -93,6 +94,7 @@ def run_realtime_output(
     scribe_audio_segments = [] if output_audio_path else None
     slate_audio_segments = [] if slate_audio_path else None
     capture_voice_segments = [] if capture_voice_path else None
+    voice_clone_session_id = object()
 
     # Deduplication tracking for dual text output
 
@@ -148,6 +150,8 @@ def run_realtime_output(
                         scribe_tts_segments=scribe_audio_segments,
                         slate_tts_segments=slate_audio_segments,
                         voice_match=voice_match,
+                        consistent_voice_clone=consistent_voice_clone,
+                        voice_clone_session_id=voice_clone_session_id,
                         lang_prefix=lang_prefix,
                     )
                     
@@ -196,6 +200,7 @@ def run_realtime_output(
         print("\nStopped.", flush=True)
         stop_flag.set()
     finally:
+        clear_voice_clone_reference_cache(voice_clone_session_id)
         if scribe_file:
             scribe_file.close()
             print(f"Stage 1 (English) text file saved: {scribe_text_file}", flush=True)

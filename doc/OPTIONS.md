@@ -412,6 +412,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - `--voice-model`: Selects the model when using `piper`, `custom`, `fish`, `indextts`, `coqui`, `voxcpm`, `moss-tts`, or `moss`
   - `--voice-lang`: May override voice language
   - `--voice-match`: Can supply reference audio for voice cloning with `custom` (Base model), `fish`, `indextts`, `coqui`, `voxcpm`, and `moss-tts`/`moss` backends; auto-selects voice for `piper`
+  - `--consistent-voice-clone`: For `voxcpm` and `moss-tts`/`moss`, controls whether one reference clip is reused across windows when `--voice-match` is enabled
   - See [TTS_BACKENDS.md](TTS_BACKENDS.md) for detailed per-backend guidance
 
 ### `--voice-model <voice-model>`
@@ -435,9 +436,11 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - `coqui`: coqui-tts model identifier
     - `tts_models/multilingual/multi-dataset/xtts_v2` (default — XTTS v2, 17 languages)
   - `voxcpm`: VoxCPM 2 HuggingFace model repo
-- `moss-tts`/`moss`: MOSS-TTS HuggingFace model repo
     - `openbmb/VoxCPM2` (default — 2B parameters, 30 languages, zero-shot voice cloning)
-- `OpenMOSS-Team/MOSS-TTS-v1.5` (default — 8B parameters, 31 languages, zero-shot voice cloning)
+  - `moss-tts`/`moss`: MOSS-TTS HuggingFace model repo
+    - `OpenMOSS-Team/MOSS-TTS-v1.5` (default — 8B parameters, 31 languages, zero-shot voice cloning)
+    - `OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5` (4B local-transformer variant)
+    - `OpenMOSS-Team/MOSS-TTS` (MOSS-TTS 1.0, 8B)
 - **Finding Piper voices**: Check Piper documentation or available voice list
 - **Interactions**:
   - Ignored when `--voice-backend gtts` is selected
@@ -445,7 +448,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - For `custom`, `fish`, `indextts`: specifies the HuggingFace model repo
   - For `coqui`: specifies the coqui-tts model identifier (must start with `tts_models/`)
   - For `voxcpm`: specifies the HuggingFace model repo (e.g. `openbmb/VoxCPM2`)
-- For `moss-tts`/`moss`: specifies the HuggingFace model repo (e.g. `OpenMOSS-Team/MOSS-TTS-v1.5`)
+  - For `moss-tts`/`moss`: specifies the HuggingFace model repo (e.g. `OpenMOSS-Team/MOSS-TTS-v1.5`)
   - `--voice-lang`: Does not override voice, but should match voice language for Piper
 
 ### `--voice-lang <code>`
@@ -464,7 +467,7 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
 ### `--voice-match`
 - **Type**: Boolean flag
 - **Default**: Disabled
-- **Purpose**: Automatically select the closest matching Piper TTS voice based on input speaker characteristics; also supplies a speaker prompt for `indextts`, `coqui`, `voxcpm`, and `moss-tts`/`moss` voice cloning
+- **Purpose**: Automatically select the closest matching Piper TTS voice based on input speaker characteristics; also supplies a speaker prompt for `custom` (Base model), `fish`, `indextts`, `coqui`, `voxcpm`, and `moss-tts`/`moss` voice cloning
 - **How it works**:
   1. Extracts pitch and spectral features from input audio
   2. Estimates gender (Male: <140Hz, Female: >180Hz)
@@ -477,6 +480,12 @@ Stage 3 generates voice output if `--scribe-voice` or `--slate-voice` is specifi
   - Pairs well with `--voice-backend piper`
   - Provides reference audio for voice cloning with `--voice-backend custom` (Base model), `--voice-backend fish`, `--voice-backend indextts`, `--voice-backend coqui`, `--voice-backend voxcpm`, and `--voice-backend moss-tts`/`moss`
   - See [VOICE_MATCHING.md](VOICE_MATCHING.md) for details
+
+### `--consistent-voice-clone` / `--no-consistent-voice-clone`
+- **Type**: Boolean flag
+- **Default**: Enabled
+- **Purpose**: For `voxcpm` and `moss-tts`/`moss`, reuse a single reference clip across all processing windows when `--voice-match` is enabled, which stabilizes speaker identity over time.
+- **Disable with**: `--no-consistent-voice-clone` to use per-window reference audio (legacy behavior).
 
 ---
 

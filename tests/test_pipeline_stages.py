@@ -250,6 +250,185 @@ class TestPipelineStages(unittest.TestCase):
         self.assertEqual(len(segments), 1)
         mock_tts.assert_called_once()
 
+    @patch("anytran.processing.translate_audio")
+    @patch("anytran.processing.synthesize_tts_pcm_with_cloning")
+    def test_consistent_voice_clone_reuses_first_reference_for_voxcpm(self, mock_tts, mock_translate_audio):
+        """With consistent_voice_clone enabled, VoxCPM reuses one reference clip across windows."""
+        import anytran.processing as processing_module
+
+        processing_module._voice_clone_reference_cache = {}
+        mock_translate_audio.return_value = (self._audio_chunk(), "hello", "en")
+
+        captured_refs = []
+
+        def fake_tts(*args, **kwargs):
+            ref = kwargs.get("reference_audio")
+            captured_refs.append(np.asarray(ref).copy() if ref is not None else None)
+            return np.zeros(16000, dtype=np.int16)
+
+        mock_tts.side_effect = fake_tts
+
+        audio_1 = np.ones(16000, dtype=np.float32) * 0.1
+        audio_2 = np.ones(16000, dtype=np.float32) * 0.2
+        seg_1 = []
+        seg_2 = []
+
+        process_audio_chunk(
+            audio_1, 16000,
+            input_lang="en", output_lang="en",
+            magnitude_threshold=0.001, model="tiny", verbose=False,
+            mqtt_broker=None, mqtt_port=None, mqtt_username=None, mqtt_password=None, mqtt_topic=None,
+            stream_id="stream-a",
+            scribe_vad=False, timers=False, text_translation_target=None, slate_backend="googletrans",
+            voice_lang=None, voice_backend="voxcpm", voice_match=True,
+            consistent_voice_clone=True, scribe_tts_segments=seg_1,
+        )
+        process_audio_chunk(
+            audio_2, 16000,
+            input_lang="en", output_lang="en",
+            magnitude_threshold=0.001, model="tiny", verbose=False,
+            mqtt_broker=None, mqtt_port=None, mqtt_username=None, mqtt_password=None, mqtt_topic=None,
+            stream_id="stream-a",
+            scribe_vad=False, timers=False, text_translation_target=None, slate_backend="googletrans",
+            voice_lang=None, voice_backend="voxcpm", voice_match=True,
+            consistent_voice_clone=True, scribe_tts_segments=seg_2,
+        )
+
+        self.assertEqual(len(captured_refs), 2)
+        np.testing.assert_allclose(captured_refs[0], audio_1)
+        np.testing.assert_allclose(captured_refs[1], audio_1)
+
+    def test_consistent_voice_clone_cache_is_isolated_and_cleared_per_session(self):
+        import anytran.processing as processing_module
+
+        processing_module._voice_clone_reference_cache = {}
+        audio_1 = np.ones(16000, dtype=np.float32) * 0.1
+        audio_2 = np.ones(16000, dtype=np.float32) * 0.2
+        session_1 = object()
+        session_2 = object()
+
+        reference_1, _ = processing_module._resolve_clone_reference_audio(
+            voice_backend="voxcpm",
+            voice_model=None,
+            stream_id="web",
+            voice_clone_session_id=session_1,
+            consistent_voice_clone=True,
+            reference_audio=audio_1,
+            reference_sample_rate=16000,
+        )
+        reference_2, _ = processing_module._resolve_clone_reference_audio(
+            voice_backend="voxcpm",
+            voice_model=None,
+            stream_id="web",
+            voice_clone_session_id=session_2,
+            consistent_voice_clone=True,
+            reference_audio=audio_2,
+            reference_sample_rate=16000,
+        )
+
+        np.testing.assert_allclose(reference_1, audio_1)
+        np.testing.assert_allclose(reference_2, audio_2)
+        processing_module.clear_voice_clone_reference_cache(session_1)
+        self.assertEqual(len(processing_module._voice_clone_reference_cache), 1)
+        processing_module.clear_voice_clone_reference_cache(session_2)
+        self.assertEqual(processing_module._voice_clone_reference_cache, {})
+
+    @patch("anytran.processing.translate_audio")
+    @patch("anytran.processing.synthesize_tts_pcm_with_cloning")
+    def test_consistent_voice_clone_reuses_first_reference_for_moss(self, mock_tts, mock_translate_audio):
+        """With consistent_voice_clone enabled, MOSS reuses one reference clip across windows."""
+        import anytran.processing as processing_module
+
+        processing_module._voice_clone_reference_cache = {}
+        mock_translate_audio.return_value = (self._audio_chunk(), "hello", "en")
+
+        captured_refs = []
+
+        def fake_tts(*args, **kwargs):
+            ref = kwargs.get("reference_audio")
+            captured_refs.append(np.asarray(ref).copy() if ref is not None else None)
+            return np.zeros(16000, dtype=np.int16)
+
+        mock_tts.side_effect = fake_tts
+
+        audio_1 = np.ones(16000, dtype=np.float32) * 0.15
+        audio_2 = np.ones(16000, dtype=np.float32) * 0.25
+        seg_1 = []
+        seg_2 = []
+
+        process_audio_chunk(
+            audio_1, 16000,
+            input_lang="en", output_lang="en",
+            magnitude_threshold=0.001, model="tiny", verbose=False,
+            mqtt_broker=None, mqtt_port=None, mqtt_username=None, mqtt_password=None, mqtt_topic=None,
+            stream_id="stream-b",
+            scribe_vad=False, timers=False, text_translation_target=None, slate_backend="googletrans",
+            voice_lang=None, voice_backend="moss-tts", voice_match=True,
+            consistent_voice_clone=True, scribe_tts_segments=seg_1,
+        )
+        process_audio_chunk(
+            audio_2, 16000,
+            input_lang="en", output_lang="en",
+            magnitude_threshold=0.001, model="tiny", verbose=False,
+            mqtt_broker=None, mqtt_port=None, mqtt_username=None, mqtt_password=None, mqtt_topic=None,
+            stream_id="stream-b",
+            scribe_vad=False, timers=False, text_translation_target=None, slate_backend="googletrans",
+            voice_lang=None, voice_backend="moss", voice_match=True,
+            consistent_voice_clone=True, scribe_tts_segments=seg_2,
+        )
+
+        self.assertEqual(len(captured_refs), 2)
+        np.testing.assert_allclose(captured_refs[0], audio_1)
+        np.testing.assert_allclose(captured_refs[1], audio_1)
+
+    @patch("anytran.processing.translate_audio")
+    @patch("anytran.processing.synthesize_tts_pcm_with_cloning")
+    def test_no_consistent_voice_clone_uses_per_window_reference(self, mock_tts, mock_translate_audio):
+        """Disabling consistent_voice_clone keeps per-window reference audio behavior."""
+        import anytran.processing as processing_module
+
+        processing_module._voice_clone_reference_cache = {}
+        mock_translate_audio.return_value = (self._audio_chunk(), "hello", "en")
+
+        captured_refs = []
+
+        def fake_tts(*args, **kwargs):
+            ref = kwargs.get("reference_audio")
+            captured_refs.append(np.asarray(ref).copy() if ref is not None else None)
+            return np.zeros(16000, dtype=np.int16)
+
+        mock_tts.side_effect = fake_tts
+
+        audio_1 = np.ones(16000, dtype=np.float32) * 0.11
+        audio_2 = np.ones(16000, dtype=np.float32) * 0.22
+        seg_1 = []
+        seg_2 = []
+
+        process_audio_chunk(
+            audio_1, 16000,
+            input_lang="en", output_lang="en",
+            magnitude_threshold=0.001, model="tiny", verbose=False,
+            mqtt_broker=None, mqtt_port=None, mqtt_username=None, mqtt_password=None, mqtt_topic=None,
+            stream_id="stream-c",
+            scribe_vad=False, timers=False, text_translation_target=None, slate_backend="googletrans",
+            voice_lang=None, voice_backend="voxcpm", voice_match=True,
+            consistent_voice_clone=False, scribe_tts_segments=seg_1,
+        )
+        process_audio_chunk(
+            audio_2, 16000,
+            input_lang="en", output_lang="en",
+            magnitude_threshold=0.001, model="tiny", verbose=False,
+            mqtt_broker=None, mqtt_port=None, mqtt_username=None, mqtt_password=None, mqtt_topic=None,
+            stream_id="stream-c",
+            scribe_vad=False, timers=False, text_translation_target=None, slate_backend="googletrans",
+            voice_lang=None, voice_backend="voxcpm", voice_match=True,
+            consistent_voice_clone=False, scribe_tts_segments=seg_2,
+        )
+
+        self.assertEqual(len(captured_refs), 2)
+        np.testing.assert_allclose(captured_refs[0], audio_1)
+        np.testing.assert_allclose(captured_refs[1], audio_2)
+
 
 class TestProcessAudioChunkOutput(unittest.TestCase):
     """Tests for the dict return value and silence handling of process_audio_chunk."""

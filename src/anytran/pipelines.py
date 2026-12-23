@@ -48,6 +48,7 @@ def build_pipeline_config(args):
         "voice_backend": args.voice_backend,
         "voice_model": args.voice_model,
         "voice_match": args.voice_match,
+        "consistent_voice_clone": args.consistent_voice_clone,
         
         # Audio processing
         "scribe_vad": args.scribe_vad,
@@ -127,6 +128,7 @@ def _run_web_pipeline(args, config):
         voice_backend=config["voice_backend"],
         voice_model=config["voice_model"],
         voice_match=config["voice_match"],
+        consistent_voice_clone=config["consistent_voice_clone"],
         capture_voice_path=config.get("capture_voice"),
     )
     return 0
@@ -162,6 +164,7 @@ def _run_output_pipeline(args, config):
         scribe_text_file=config["scribe_text"],
         slate_text_file=config["slate_text"],
         voice_match=config["voice_match"],
+        consistent_voice_clone=config["consistent_voice_clone"],
         dedup=config["dedup"],
         lang_prefix=config["lang_prefix"],
         normalize=config.get("normalize", True),
@@ -203,6 +206,7 @@ def _run_youtube_pipeline(args, config):
         scribe_text_file=config["scribe_text"],
         slate_text_file=config["slate_text"],
         voice_match=config["voice_match"],
+        consistent_voice_clone=config["consistent_voice_clone"],
         dedup=config["dedup"],
         lang_prefix=config["lang_prefix"],
         normalize=config.get("normalize", True),
@@ -244,6 +248,7 @@ def _run_rtsp_pipeline(args, config):
             scribe_text_file=config["scribe_text"],
             slate_text_file=config["slate_text"],
             voice_match=config["voice_match"],
+            consistent_voice_clone=config["consistent_voice_clone"],
             dedup=config["dedup"],
             lang_prefix=config["lang_prefix"],
             normalize=config.get("normalize", True),
@@ -280,6 +285,7 @@ def _run_rtsp_pipeline(args, config):
             scribe_text_file=config["scribe_text"],
             slate_text_file=config["slate_text"],
             voice_match=config["voice_match"],
+            consistent_voice_clone=config["consistent_voice_clone"],
             dedup=config["dedup"],
             lang_prefix=config["lang_prefix"],
             normalize=config.get("normalize", True),
@@ -390,6 +396,7 @@ def _run_file_pipeline(args, config):
         scribe_text_file=config["scribe_text"],
         slate_text_file=config["slate_text"],
         voice_match=config["voice_match"],
+        consistent_voice_clone=config["consistent_voice_clone"],
         keep_temp=config.get("keep_temp", False),
         dedup=config["dedup"],
         lang_prefix=config["lang_prefix"],
@@ -475,6 +482,7 @@ def _run_file_pipeline(args, config):
                 scribe_text_file=new_scribe_text,
                 slate_text_file=new_slate_text,
                 voice_match=config["voice_match"],
+                consistent_voice_clone=config["consistent_voice_clone"],
                 keep_temp=config.get("keep_temp", False),
                 dedup=config["dedup"],
                 lang_prefix=config["lang_prefix"],

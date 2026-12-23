@@ -132,7 +132,7 @@ class TestGetDefaultConfig(unittest.TestCase):
     def test_contains_expected_keys(self):
         cfg = _get_default_config()
         for key in ("output_lang", "scribe_backend", "slate_backend",
-                    "voice_backend", "verbose", "window_seconds"):
+                    "voice_backend", "consistent_voice_clone", "verbose", "window_seconds"):
             self.assertIn(key, cfg)
 
     def test_default_output_lang(self):
@@ -369,12 +369,14 @@ class TestConfigToml(unittest.TestCase):
             with open(input_path, "w", encoding="utf-8") as fh:
                 fh.write("hello")
             cfg_path = os.path.join(tmpdir, "test.toml")
+            escaped_input_path = input_path.replace("\\", "\\\\")
+            escaped_slate_path = slate_path.replace("\\", "\\\\")
             with open(cfg_path, "w", encoding="utf-8") as fh:
                 fh.write(
-                    f'input = "{input_path.replace("\\", "\\\\")}"\n'
+                    f'input = "{escaped_input_path}"\n'
                     f'input_lang = "en"\n'
                     f'output_lang = "pt"\n'
-                    f'slate_text = "{slate_path.replace("\\", "\\\\")}"\n'
+                    f'slate_text = "{escaped_slate_path}"\n'
                     f'slate_backend = "none"\n'
                 )
 
@@ -398,12 +400,14 @@ class TestConfigToml(unittest.TestCase):
             with open(input_path, "w", encoding="utf-8") as fh:
                 fh.write("hello")
             cfg_path = os.path.join(tmpdir, "test.toml")
+            escaped_input_path = input_path.replace("\\", "\\\\")
+            escaped_slate_path = slate_path.replace("\\", "\\\\")
             with open(cfg_path, "w", encoding="utf-8") as fh:
                 fh.write(
-                    f'input = "{input_path.replace("\\", "\\\\")}"\n'
+                    f'input = "{escaped_input_path}"\n'
                     f'input_lang = "en"\n'
                     f'output_lang = "pt"\n'
-                    f'slate_text = "{slate_path.replace("\\", "\\\\")}"\n'
+                    f'slate_text = "{escaped_slate_path}"\n'
                     f'slate_backend = "none"\n'
                 )
 
@@ -755,6 +759,21 @@ class TestBooleanOptionInversion(unittest.TestCase):
         data = self._parse_genconfig(["anytran", "--no-timers-all"])
         self.assertFalse(data["timers_all"])
 
+    # --consistent-voice-clone / --no-consistent-voice-clone
+    def test_consistent_voice_clone_defaults_true(self):
+        data = self._parse_genconfig(["anytran"])
+        self.assertTrue(data["consistent_voice_clone"])
+
+    def test_no_consistent_voice_clone_sets_false(self):
+        data = self._parse_genconfig(["anytran", "--no-consistent-voice-clone"])
+        self.assertFalse(data["consistent_voice_clone"])
+
+    def test_consistent_voice_clone_reenables_after_disable(self):
+        data = self._parse_genconfig([
+            "anytran", "--no-consistent-voice-clone", "--consistent-voice-clone",
+        ])
+        self.assertTrue(data["consistent_voice_clone"])
+
     # --no-auto-download / --auto-download
     def test_no_auto_download_sets_true(self):
         data = self._parse_genconfig(["anytran", "--no-auto-download"])
@@ -811,7 +830,7 @@ class TestVoiceBackendCLI(unittest.TestCase):
 
     def test_all_backend_choices_accepted(self):
         """Every documented --voice-backend choice must parse without error."""
-        for backend in ("auto", "gtts", "piper", "custom", "fish", "indextts", "coqui"):
+        for backend in ("auto", "gtts", "piper", "custom", "fish", "indextts", "coqui", "voxcpm", "moss-tts", "moss"):
             data = self._parse_genconfig(["anytran", "--voice-backend", backend])
             self.assertEqual(data["voice_backend"], backend,
                              f"Expected voice_backend={backend!r}")
